@@ -123,6 +123,7 @@ pub const Mesh = struct {
         const dz_dx = @reduce(.Add, dw_dx * zs * inv_area_vec);
         const dz_dy = @reduce(.Add, dw_dy * zs * inv_area_vec);
         var z_left = @reduce(.Add, wleft * zs * inv_area_vec);
+        const color = colors.GREY * light;
 
         var y = y_min;
         while (y < y_max) : (y += 1) {
@@ -144,7 +145,6 @@ pub const Mesh = struct {
                     continue;
                 }
                 root.zbuf_raw[row_start + col] = z;
-                const color = colors.GREY * light;
                 term.put_cell_bg(buf, row_start + col, color);
             }
             wleft += dw_dy;

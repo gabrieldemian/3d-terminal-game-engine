@@ -14,27 +14,26 @@ pub var half_cols: i32 = 0;
 pub var half_rows: i32 = 0;
 
 pub var halfcolsrows = utils.Vec3{ 1, 1, 1 };
-pub var halfcolsrows2 = utils.Vec2{ 1, 1 };
 pub var colsrows = utils.Vec2{ 1, 1 };
 pub var aspect: f32 = 8;
 
 pub const terminal_scale = root.Vec3{ 0.5, 0.5, 1 };
 
 // \x1b[38;2;25;10;200mtext_go_here
-fn put_cell(buf: []u8, i: usize, rgb: colors.RGB, char: u8, code: ColorType) void {
-    const offset: usize = i * cell_size;
-    if (offset + cell_size > buf.len) return;
-    buf[offset..][0..7].* = .{ 0x1b, '[', @backingInt(code), '8', ';', '2', ';' };
-    buf[offset..][10..11].* = .{';'};
-    buf[offset..][14..15].* = .{';'};
-    buf[offset..][18..19].* = .{'m'};
-    buf[offset..][19..20].* = .{char};
-    _ = std.mem.print(buf[offset..][7..10], "{d:0>3}", .{rgb[0]}) catch unreachable;
-    _ = std.mem.print(buf[offset..][11..14], "{d:0>3}", .{rgb[1]}) catch unreachable;
-    _ = std.mem.print(buf[offset..][15..18], "{d:0>3}", .{rgb[2]}) catch unreachable;
+inline fn put_cell(buf: []u8, i: usize, rgb: colors.RGB, char: u8, code: ColorType) void {
+    const offset = i * 20;
+    const c: @Vector(3, u8) = @intFromFloat(rgb);
+    const r = c[0];
+    const g = c[1];
+    const b = c[2];
+    buf[offset..][0..20].* = .{
+        0x1b,          '[',                 @backingInt(code),   '8',          ';',           '2',                 ';',
+        '0' + r / 100, '0' + (r / 10) % 10, '0' + r % 10,        ';',          '0' + g / 100, '0' + (g / 10) % 10, '0' + g % 10,
+        ';',           '0' + b / 100,       '0' + (b / 10) % 10, '0' + b % 10, 'm',           char,
+    };
 }
 
-pub fn put_clear_cell(buf: []u8, i: usize) void {
+pub inline fn put_clear_cell(buf: []u8, i: usize) void {
     const offset: usize = i * cell_size;
     buf[offset..][0..20].* = .{
         0x1b, '[', '0', '0', '0', '0', '0', '0', '0', '0',
@@ -42,11 +41,11 @@ pub fn put_clear_cell(buf: []u8, i: usize) void {
     };
 }
 
-pub fn put_cell_fg(buf: []u8, i: usize, rgb: colors.RGB, char: u8) void {
+pub inline fn put_cell_fg(buf: []u8, i: usize, rgb: colors.RGB, char: u8) void {
     put_cell(buf, i, @round(rgb), char, .fg);
 }
 
-pub fn put_cell_bg(buf: []u8, i: usize, rgb: colors.RGB) void {
+pub inline fn put_cell_bg(buf: []u8, i: usize, rgb: colors.RGB) void {
     put_cell(buf, i, std.math.clamp(@round(rgb), colors.BLACK, colors.WHITE), ' ', .bg);
 }
 
@@ -63,7 +62,7 @@ pub fn raw_mode() !void {
 
 pub fn leave_raw_mode() !void {
     const orig = try posix.tcgetattr(posix.STDIN_FILENO);
-    defer posix.tcsetattr(posix.STDIN_FILENO, .NOW, orig) catch {};
+    posix.tcsetattr(posix.STDIN_FILENO, .NOW, orig) catch {};
 }
 
 fn handle_sigint(_: posix.SIG) callconv(.c) void {
@@ -118,10 +117,6 @@ pub fn resize(stdout: std.Io.File) void {
         half_cols = cols / 2;
         half_rows = rows / 2;
         halfcolsrows = .{ @floatFromInt(half_cols), @floatFromInt(half_rows), 1 };
-        halfcolsrows2 = .{
-            @floatFromInt(half_cols), @floatFromInt(half_rows),
-            // @floatFromInt(half_cols), @floatFromInt(half_rows),
-        };
         colsrows = .{ @floatFromInt(cols), @floatFromInt(rows) };
         aspect = colsrows[0] / (colsrows[1] * 2);
     }

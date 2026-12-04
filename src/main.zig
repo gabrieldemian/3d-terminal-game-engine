@@ -29,11 +29,13 @@ pub fn main(init: std.process.Init) !void {
     const stdout = Io.File.stdout();
     const stdin = Io.File.stdin();
 
-    defer term.deinit(stdout, init.io) catch {};
-    try term.raw_mode();
     try term.init(stdout, init.io);
-    term.resize(stdout);
+    defer term.deinit(stdout, init.io) catch {};
+
+    try term.raw_mode();
     defer term.leave_raw_mode() catch {};
+
+    term.resize(stdout);
 
     framebuf[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
     var buf =
@@ -200,7 +202,7 @@ pub fn main(init: std.process.Init) !void {
         // world space -> backface cull -> project (clip space, divide, NDC)
         // -> clip -> screen space 2D -> rasterize
         if (dirty) {
-            dirty = false;
+            dirty = true;
             var out_skip: usize = 0;
             for (meshes) |mesh_| {
                 for (0..mesh_.faces.len / 3) |face_i| {

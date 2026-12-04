@@ -61,10 +61,6 @@ pub inline fn screen_space(ndc: Vec4) Vec4 {
     };
 }
 
-pub const ClipSpace = struct { c: Vec3, w: f32 };
-pub const NDCSpace = struct { c: Vec3, w: f32 };
-pub const ViewSpace = struct { c: Vec3, w: f32 };
-
 /// Project from world space to clip space.
 /// OpenGL symmetric matrix.
 /// After perspective divide NDC: lr [-1 1] bt [-1 1] nf [0 1]
@@ -86,7 +82,6 @@ pub fn project(v: Vec3, aspect: f32) Vec4 {
     const w = -v[2];
 
     return .{ xc, yc, zc, w };
-    // return ClipSpace{ .c = Vec3{ xc, yc, zc }, .w = w };
 }
 
 var clipbuf: [24]Vec4 = undefined;
