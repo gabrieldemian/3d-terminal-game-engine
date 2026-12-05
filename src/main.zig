@@ -24,18 +24,19 @@ var cleared_framebuf: [framebuf.len - buf_extra]u8 = undefined;
 pub var zbuf_raw: [300 * 150]f32 = undefined;
 var stdinbuf: [100]u8 = undefined;
 var raw_vertex_buf: [4096 * 10]Vec3 = undefined;
+const is_benchmarking = false;
 
 pub fn main(init: std.process.Init) !void {
+    term.handle_signals();
     const stdout = Io.File.stdout();
     const stdin = Io.File.stdin();
-
-    try term.init(stdout, init.io);
-    defer term.deinit(stdout, init.io) catch {};
-
-    try term.raw_mode();
-    defer term.leave_raw_mode() catch {};
-
     term.resize(stdout);
+
+    if (!is_benchmarking) try term.init(stdout, init.io);
+    defer if (!is_benchmarking) term.deinit(stdout, init.io) catch {};
+
+    if (!is_benchmarking) try term.raw_mode();
+    defer if (!is_benchmarking) term.leave_raw_mode() catch {};
 
     framebuf[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
     var buf =
@@ -129,24 +130,26 @@ pub fn main(init: std.process.Init) !void {
         const now = clock.now(init.io);
         last = now;
 
-        const stdin_len = stdin.readStreaming(
-            init.io,
-            &[_][]u8{&stdinbuf},
-        ) catch |e| switch (e) {
-            error.WouldBlock => 0,
-            error.EndOfStream => 0,
-            else => 0, // TODO: handle errors?
-        };
-        if (stdin_len > 0) {
-            var r = Io.Reader.fixed(stdinbuf[0..stdin_len]);
-            // parse all key codes in stdin to see which keys are
-            // pressed down and translate/transform all at once
-            while (r.seek < r.end) {
-                if (key.parse(&r)) |k| {
-                    const key_is_down = k.event != .release;
-                    inline for (@typeInfo(@TypeOf(curr_keys_down)).@"struct".field_names) |n| {
-                        if (k.key == n[0]) @field(curr_keys_down, n) = key_is_down;
-                        if (k.key == 'c' and k.mod.ctrl) should_quit.store(true, .release);
+        if (!is_benchmarking) {
+            const stdin_len = stdin.readStreaming(
+                init.io,
+                &[_][]u8{&stdinbuf},
+            ) catch |e| switch (e) {
+                else => 0,
+            };
+            if (stdin_len > 0) {
+                var r = Io.Reader.fixed(stdinbuf[0..stdin_len]);
+                // parse all key codes in stdin to see which keys are
+                // pressed down and translate/transform all at once
+                while (r.seek < r.end) {
+                    if (key.parse(&r)) |k| {
+                        const key_is_down = k.event != .release;
+                        inline for (@typeInfo(@TypeOf(curr_keys_down)).@"struct".field_names) |n| {
+                            if (k.key == n[0]) @field(curr_keys_down, n) = key_is_down;
+                            if (k.key == 'c' and k.mod.ctrl) should_quit.store(true, .release);
+                        }
+                    } else {
+                        break;
                     }
                 }
             }
@@ -202,7 +205,7 @@ pub fn main(init: std.process.Init) !void {
         // world space -> backface cull -> project (clip space, divide, NDC)
         // -> clip -> screen space 2D -> rasterize
         if (dirty) {
-            dirty = true;
+            // dirty = false;
             var out_skip: usize = 0;
             for (meshes) |mesh_| {
                 for (0..mesh_.faces.len / 3) |face_i| {
@@ -241,6 +244,9 @@ pub fn main(init: std.process.Init) !void {
         }
 
         try stdout.writeStreamingAll(init.io, framebuf[0 .. buf.len + buf_extra]);
+        if (is_benchmarking) {
+            break;
+        }
     }
 }
 

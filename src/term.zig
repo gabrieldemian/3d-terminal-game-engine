@@ -13,7 +13,7 @@ pub var rows: u16 = 1;
 pub var half_cols: i32 = 0;
 pub var half_rows: i32 = 0;
 
-pub var halfcolsrows = utils.Vec3{ 1, 1, 1 };
+pub var halfcolsrows = utils.Vec4{ 1, 1, 1, 1 };
 pub var colsrows = utils.Vec2{ 1, 1 };
 pub var aspect: f32 = 8;
 
@@ -49,8 +49,10 @@ pub inline fn put_cell_bg(buf: []u8, i: usize, rgb: colors.RGB) void {
     put_cell(buf, i, std.math.clamp(@round(rgb), colors.BLACK, colors.WHITE), ' ', .bg);
 }
 
+var orig: posix.termios = undefined;
+
 pub fn raw_mode() !void {
-    const orig = try posix.tcgetattr(posix.STDIN_FILENO);
+    orig = try posix.tcgetattr(posix.STDIN_FILENO);
     var raw = orig;
     raw.lflag.ICANON = false;
     raw.lflag.ECHO = false;
@@ -61,7 +63,6 @@ pub fn raw_mode() !void {
 }
 
 pub fn leave_raw_mode() !void {
-    const orig = try posix.tcgetattr(posix.STDIN_FILENO);
     posix.tcsetattr(posix.STDIN_FILENO, .NOW, orig) catch {};
 }
 
@@ -93,7 +94,6 @@ pub fn init(stdout: std.Io.File, io: std.Io) !void {
         0x1b, '[', '>', '1', '0', 'u', // kitty keyboard protocol
     };
     try stdout.writeStreamingAll(io, &toflush);
-    handle_signals();
 }
 
 pub fn deinit(stdout: std.Io.File, io: std.Io) !void {
@@ -116,7 +116,7 @@ pub fn resize(stdout: std.Io.File) void {
         rows = winsize.row;
         half_cols = cols / 2;
         half_rows = rows / 2;
-        halfcolsrows = .{ @floatFromInt(half_cols), @floatFromInt(half_rows), 1 };
+        halfcolsrows = .{ @floatFromInt(half_cols), @floatFromInt(half_rows), 1, 1 };
         colsrows = .{ @floatFromInt(cols), @floatFromInt(rows) };
         aspect = colsrows[0] / (colsrows[1] * 2);
     }

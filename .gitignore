@@ -2,3 +2,4 @@
 zig-out
 log
 zig-pkg
+perf.data

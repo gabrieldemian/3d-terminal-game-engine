@@ -1,0 +1,29 @@
+# Benchmarks
+
+hyperfine -r 12 --metrics all "./zig-out/bin/terminal_engine" --command-name base
+
+Benchmark 1: base (12 runs)
+                         mean ±      σ    min …    max
+  Wall Time [ms]        184.8 ±   48.3  130.1 …  233.3
+  CPU time [ms]         180.0 ±   44.3  129.5 …  217.7
+  User time [ms]        167.9 ±   42.1  117.1 …  205.1
+  System time [ms]       12.1 ±    3.5    7.0 …   17.7
+  Memory [MiB]           67.1 ±    0.7   65.6 …   68.1
+  CPU cycles [M]        110.7 ±  136.9    0.0 …  266.1
+  Instructions [M]      346.5 ±  428.2    0.0 …  831.5
+  Cache references [k]  585.9 ±  724.1    0.0 … 1415.6
+  Cache misses [k]      111.5 ±  138.0    0.0 …  286.8
+  Branch misses [k]     814.1 ± 1006.0    0.0 … 1955.4
+
+Benchmark 2: clip_cull (12 runs)
+                       mean     ±       σ          min     …     max
+  Wall Time           206.1 ms  ±    30.0 ms     146.0 ms  …   241.6 ms
+  CPU time            192.8 ms  ±    36.2 ms     133.6 ms  …   218.3 ms
+  User time           178.6 ms  ±    34.1 ms     121.6 ms  …   205.8 ms
+  System time          14.2 ms  ±     3.2 ms       7.2 ms  …    18.6 ms
+  Memory               70.8 MiB ±     1.5 MiB     68.8 MiB …    73.9 MiB
+  CPU cycles           79.0 M   ±   118.6 M        0.0 M   …   273.8 M
+  Instructions        242.0 M   ±   362.7 M        0.0 M   …   830.1 M
+  Cache references    436.7 k   ±   657.6 k        0.0 k   …  1494.1 k
+  Cache misses        145.8 k   ±   228.5 k        0.0 k   …   625.8 k
+  Branch misses       574.9 k   ±   865.3 k        0.0 k   …  2002.6 k

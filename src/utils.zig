@@ -53,12 +53,7 @@ pub inline fn lumi2(v0: Vec3, v1: Vec3, v2: Vec3) Vec3 {
 
 /// From NDC (-1 to 1) space to screen space/view space.
 pub inline fn screen_space(ndc: Vec4) Vec4 {
-    return Vec4{
-        ndc[0] * term.halfcolsrows[0],
-        ndc[1] * term.halfcolsrows[1],
-        ndc[2],
-        ndc[3],
-    };
+    return ndc * term.halfcolsrows;
 }
 
 /// Project from world space to clip space.
@@ -186,6 +181,13 @@ inline fn inside_frustum(c0: Vec4, c1: Vec4, c2: Vec4) bool {
         if (!inside(pl, c0) or !inside(pl, c1) or !inside(pl, c2)) return false;
     }
     return true;
+}
+
+pub inline fn outside_frustum(c0: Vec4, c1: Vec4, c2: Vec4) bool {
+    inline for (planes) |pl| {
+        if (!inside(pl, c0) and !inside(pl, c1) and !inside(pl, c2)) return true;
+    }
+    return false;
 }
 
 pub fn to_ndc(v: Vec4) Vec4 {

@@ -58,8 +58,12 @@ pub const Mesh = struct {
         const c1 = utils.project(tri[1], term.aspect);
         const c2 = utils.project(tri[2], term.aspect);
 
-        const light = utils.lumi2(tri[0], tri[1], tri[2]);
+        if (utils.outside_frustum(c0, c1, c2)) {
+            return;
+        }
+
         const ndcs = utils.clip(c0, c1, c2);
+        const light = utils.lumi2(tri[0], tri[1], tri[2]);
 
         for (0..ndcs.len / 3) |_i| {
             const i = _i * 3;
@@ -302,8 +306,11 @@ fn open_texture(
     arena: *std.heap.ArenaAllocator,
     io: Io,
 ) !zigimg.Image {
-    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    var image = try zigimg.Image.fromFilePath(arena.allocator(), io, name, &read_buffer);
+    var file = try std.Io.Dir.cwd().openFile(io, name, .{});
+    const read_buffer =
+        try arena.allocator().alloc(u8, try file.length(io));
+    var image =
+        try zigimg.Image.fromFile(arena.allocator(), io, file, read_buffer);
     try image.convert(arena.allocator(), .float32);
     for (image.pixels.float32) |*px| {
         // 0..1 -> 0..255
