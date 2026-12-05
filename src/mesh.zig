@@ -54,9 +54,10 @@ pub const Mesh = struct {
         if (utils.backface_cull(tri[0], tri[1], tri[2])) {
             return;
         }
-        const c0 = utils.project(tri[0], term.aspect);
-        const c1 = utils.project(tri[1], term.aspect);
-        const c2 = utils.project(tri[2], term.aspect);
+
+        const c0 = utils.project(tri[0]);
+        const c1 = utils.project(tri[1]);
+        const c2 = utils.project(tri[2]);
 
         if (utils.outside_frustum(c0, c1, c2)) {
             return;

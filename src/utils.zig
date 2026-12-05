@@ -7,6 +7,8 @@ const term = @import("term.zig");
 pub const Vec2 = @Vector(2, f32);
 pub const Vec3 = @Vector(3, f32);
 pub const Vec4 = @Vector(4, f32);
+pub const Vec9 = @Vector(9, f32);
+pub const Vec12 = @Vector(12, f32);
 
 const light = norm(Vec3{ 0, 0, -0.0001 });
 const camera = Vec3{ 0, 0, 0 };
@@ -56,20 +58,24 @@ pub inline fn screen_space(ndc: Vec4) Vec4 {
     return ndc * term.halfcolsrows;
 }
 
+const fovy = math.pi / 4.0;
+const fovy_tan = @tan(fovy);
+pub const near = 0.1;
+pub const far = 300;
+pub const top = near * fovy_tan;
+pub var right: f32 = 0;
+pub var mul: Vec4 = @splat(0);
+pub var add: Vec4 = @splat(0);
+
 /// Project from world space to clip space.
 /// OpenGL symmetric matrix.
 /// After perspective divide NDC: lr [-1 1] bt [-1 1] nf [0 1]
-pub fn project(v: Vec3, aspect: f32) Vec4 {
+pub fn project(v: Vec3) Vec4 {
     // deg = rad * 180 / PI
     // math.pi / 2 = 180/2 = 90°
     // math.pi / 3 = 180/3 = 60°
-    const fovy: f32 = math.pi / 2.0;
-    const near: f32 = 0.1;
-    const far = 300;
     // this is symmetric so it assumes that
     // bottom = -top and left = -right
-    const top = near * @tan(fovy / 2);
-    const right = top * aspect;
     const xc = v[0] * (near / right);
     const yc = v[1] * (near / top);
     const zc = v[2] * (far + near) / (near - far) +

@@ -119,5 +119,6 @@ pub fn resize(stdout: std.Io.File) void {
         halfcolsrows = .{ @floatFromInt(half_cols), @floatFromInt(half_rows), 1, 1 };
         colsrows = .{ @floatFromInt(cols), @floatFromInt(rows) };
         aspect = colsrows[0] / (colsrows[1] * 2);
+        utils.right = utils.top * aspect;
     }
 }

@@ -27,3 +27,16 @@ Benchmark 2: clip_cull (12 runs)
   Cache references    436.7 k   ±   657.6 k        0.0 k   …  1494.1 k
   Cache misses        145.8 k   ±   228.5 k        0.0 k   …   625.8 k
   Branch misses       574.9 k   ±   865.3 k        0.0 k   …  2002.6 k
+
+Benchmark 3: fast_proj_1 (12 runs)
+                       mean     ±       σ          min     …     max
+  Wall Time           191.2 ms  ±    50.5 ms     146.1 ms  …   265.9 ms
+  CPU time            183.3 ms  ±    46.1 ms     145.4 ms  …   245.1 ms
+  User time           154.4 ms  ±    39.3 ms     119.9 ms  …   209.7 ms
+  System time          28.9 ms  ±     7.9 ms      20.8 ms  …    44.7 ms
+  Memory               58.2 MiB ±     1.8 MiB     56.2 MiB …    62.0 MiB
+  CPU cycles          173.7 M   ±   134.6 M        0.0 M   …   279.4 M
+  Instructions        515.7 M   ±   401.7 M        0.0 M   …   830.1 M
+  Cache references    590.5 k   ±   438.2 k        0.0 k   …   985.1 k
+  Cache misses        356.8 k   ±   270.2 k        0.0 k   …   629.5 k
+  Branch misses         1.2 M   ±     0.9 M        0.0 M   …     2.0 M
