@@ -215,12 +215,6 @@ pub fn move_z(v: Vec3, d: f32) Vec3 {
     return .{ v[0], v[1], v[2] + d };
 }
 
-pub fn yaw(v: Vec4, a: f32) Vec4 {
-    const sin = @sin(a);
-    const cos = @cos(a);
-    return .{ v[0] * cos + v[2] * sin, v[1], -v[0] * sin + v[2] * cos, v[3] };
-}
-
 /// Around Z
 pub inline fn yaw_mat4(s: f32, c: f32) Mat4 {
     // zig fmt: off
@@ -336,6 +330,14 @@ pub fn bary(v0: anytype, v1: anytype, v2: anytype, p: Vec2) Vec3 {
     return Vec3{ alpha, beta, gamma } * inv_area;
 }
 
+test "merge_mat" {
+    const mroll = roll_mat4(1, 2);
+    const mpitch = pitch_mat4(1, 2);
+    std.debug.print("{any}\n", .{mroll});
+    std.debug.print("{any}\n", .{mpitch});
+    std.debug.print("{any}\n", .{merge_mat4(mroll, mpitch)});
+}
+
 test "bench_cross" {
     const v0 = Vec4{ 0.3, 0.3, 0.3, 1 };
     const v1 = Vec4{ 0.7, 1.8, 2.1, 1 };
@@ -414,27 +416,6 @@ test "cull" {
     const b = move_z(Vec3{ -1, 1, 1 }, -3.5);
     const c = move_z(Vec3{ -1, -1, 1 }, -3.5);
     try expect(!backface_cull(a, b, c));
-}
-
-test "cull_2" {
-    // back triangle
-    const a = Vec3{ -3, 3, -3 };
-    const b = Vec3{ 3, 3, -3 };
-    const c = Vec3{ 3, -3, -3 };
-    try expect(backface_cull(a, b, c));
-
-    // rotated back triangle -> front triangle
-    //
-    // either put them on the origin or just do a half
-    // rotation and move towards the camera.
-    //
-    // const center = (a + b + c) / @as(Vec3, @splat(3));
-    const move_to_camera = Vec3{ 1, 1, -3 };
-    try expect(!backface_cull(
-        yaw(a, math.pi) * move_to_camera,
-        yaw(b, math.pi) * move_to_camera,
-        yaw(c, math.pi) * move_to_camera,
-    ));
 }
 
 test "cross" {

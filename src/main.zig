@@ -77,8 +77,9 @@ pub fn main(init: std.process.Init) !void {
         init.arena,
         init.io,
     );
+
     for (0..tiger.mesh.len) |i| {
-        tiger.mesh[i] *= @splat(5);
+        tiger.mesh[i] *= Vec4{ 5, 5, 5, 1 };
     }
 
     var meshes = [_]Mesh{
@@ -98,10 +99,8 @@ pub fn main(init: std.process.Init) !void {
 
     meshes[1].translate[2] += -3.5;
     meshes[2].translate[2] += -3.5;
-
     meshes[1].translate[0] += 3;
     meshes[2].translate[0] += 3;
-
     meshes[0].translate[1] = -10.0;
     meshes[1].translate[1] = 5.5; // squirrel
 
@@ -220,7 +219,7 @@ pub fn main(init: std.process.Init) !void {
         // simulate movement and camera rotation.
         if (dirty) {
             @memcpy(buf, cleared);
-            @memset(zbuf, std.math.inf(f32));
+            @memset(zbuf, 1);
 
             var vi: usize = 0;
             for (meshes) |mesh_| {
