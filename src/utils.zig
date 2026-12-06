@@ -9,13 +9,15 @@ pub const Vec3 = @Vector(3, f32);
 pub const Vec4 = @Vector(4, f32);
 pub const Vec9 = @Vector(9, f32);
 pub const Vec12 = @Vector(12, f32);
+pub const Mat4 = [4]Vec4;
 
 const light = norm(Vec3{ 0, 0, -0.0001 });
-const camera = Vec3{ 0, 0, 0 };
+const light2 = norm(Vec4{ 0, 0, -0.0001, 0 });
+const camera = Vec4{ 0, 0, 0, 0 };
 
 /// Backface culling.
 /// Returns true if the triangle should be culled.
-pub inline fn backface_cull(v0: Vec3, v1: Vec3, v2: Vec3) bool {
+pub inline fn backface_cull(v0: Vec4, v1: Vec4, v2: Vec4) bool {
     return dot(cross(v1 - v0, v2 - v0), camera - v0) < 0;
 }
 
@@ -41,16 +43,17 @@ pub inline fn lumi(v0: anytype, v1: anytype, v2: anytype) @TypeOf(v0) {
     return @splat(math.clamp(normdot(light, v0, v1, v2), 0.2, 1.0));
 }
 
-const inv_centroid = Vec3{ 1, 1, 1 } / Vec3{ 3, 3, 3 };
+const inv_centroid = Vec4{ 1, 1, 1, 1 } / Vec4{ 3, 3, 3, 3 };
 
 /// Return luminescence of triangle between 0.2..0.9.
 /// As if a light were pointing from the camera towards -Z.
-pub inline fn lumi2(v0: Vec3, v1: Vec3, v2: Vec3) Vec3 {
-    return @splat(math.clamp(
-        dot(norm((v0 + v1 + v2) * inv_centroid), light),
+pub inline fn lumi2(v0: Vec4, v1: Vec4, v2: Vec4) Vec3 {
+    const r: Vec4 = @splat(math.clamp(
+        dot(norm((v0 + v1 + v2) * inv_centroid), light2),
         0.2,
         0.9,
     ));
+    return .{ r[0], r[1], r[2] };
 }
 
 /// From NDC (-1 to 1) space to screen space/view space.
@@ -70,7 +73,7 @@ pub var add: Vec4 = @splat(0);
 /// Project from world space to clip space.
 /// OpenGL symmetric matrix.
 /// After perspective divide NDC: lr [-1 1] bt [-1 1] nf [0 1]
-pub fn project(v: Vec3) Vec4 {
+pub fn project(v: Vec4) Vec4 {
     // deg = rad * 180 / PI
     // math.pi / 2 = 180/2 = 90°
     // math.pi / 3 = 180/3 = 60°
@@ -210,25 +213,92 @@ pub fn move_z(v: Vec3, d: f32) Vec3 {
     return .{ v[0], v[1], v[2] + d };
 }
 
-/// Rotate around Y
-pub fn yaw(v: Vec3, a: f32) Vec3 {
+pub fn yaw(v: Vec4, a: f32) Vec4 {
     const sin = @sin(a);
     const cos = @cos(a);
-    return .{ v[0] * cos + v[2] * sin, v[1], -v[0] * sin + v[2] * cos };
+    return .{ v[0] * cos + v[2] * sin, v[1], -v[0] * sin + v[2] * cos, v[3] };
+}
+
+/// Around Z
+pub inline fn yaw_mat4(s: f32, c: f32) Mat4 {
+    // zig fmt: off
+    return .{
+        .{ c, -s, 0, 0 },
+        .{ s,  c, 0, 0 },
+        .{ 0,  0, 1, 0 },
+        .{ 0,  0, 0, 1 },
+    };
+}
+
+/// Around Y
+pub inline fn pitch_mat4(s: f32, c: f32) Mat4 {
+    // zig fmt: off
+    return .{
+        .{  c, 0, s, 0 },
+        .{  0, 1, 0, 0 },
+        .{ -s, 0, c, 0 },
+        .{  0, 0, 0, 1 },
+    };
+}
+
+/// Around X
+pub inline fn roll_mat4(s: f32, c: f32) Mat4 {
+    // zig fmt: off
+    return .{
+        .{ 1, 0,  0, 0 },
+        .{ 0, c, -s, 0 },
+        .{ 0, s,  c, 0 },
+        .{ 0, 0,  0, 1 },
+    };
+    // zig fmt: on
+}
+
+pub inline fn mul_mat4(v: Vec4, m: Mat4) Vec4 {
+    @setFloatMode(.optimized);
+    // x0 y0 z0 w0
+    // x1 y1 z1 w1
+    // x2 y2 z2 w2
+    // x3 y3 z3 w3
+    // result
+    // x = x0 + y0 + z0 + w0
+    return .{
+        @reduce(.Add, v * m[0]),
+        @reduce(.Add, v * m[1]),
+        @reduce(.Add, v * m[2]),
+        // TODO: we never use the v[3] and it's replaced soon
+        // v[3],
+        @reduce(.Add, v * m[3]),
+    };
+}
+
+/// Combine 2 4x4 matrices.
+pub inline fn merge_mat4(a: Mat4, b: Mat4) Mat4 {
+    @setFloatMode(.optimized);
+    var r: Mat4 = undefined;
+    inline for (0..4) |i| {
+        const a0: Vec4 = @splat(a[i][0]);
+        const a1: Vec4 = @splat(a[i][1]);
+        const a2: Vec4 = @splat(a[i][2]);
+        const a3: Vec4 = @splat(a[i][3]);
+        r[i] = a0 * b[0] + a1 * b[1] + a2 * b[2] + a3 * b[3];
+    }
+    return r;
+}
+
+/// Rotate around Y
+pub fn yaw2(v: Vec4, s: f32, c: f32) Vec4 {
+    return .{ v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c, v[3] };
+}
+
+fn pitch(v: Vec4, a: f32) Vec4 {
+    const sin = @sin(a);
+    const cos = @cos(a);
+    return .{ v[0], v[1] * cos - v[2] * sin, v[1] * sin + v[2] * cos, v[3] };
 }
 
 /// Rotate around X
-pub fn pitch(v: Vec3, a: f32) Vec3 {
-    const sin = @sin(a);
-    const cos = @cos(a);
-    return .{ v[0], v[1] * cos - v[2] * sin, v[1] * sin + v[2] * cos };
-}
-
-/// Rotate around Z
-pub fn roll(v: Vec3, a: f32) Vec3 {
-    const sin = @sin(a);
-    const cos = @cos(a);
-    return .{ v[0] * cos - v[1] * sin, v[0] * sin + v[1] * cos, v[2] };
+pub fn pitch2(v: Vec4, s: f32, c: f32) Vec4 {
+    return .{ v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c, v[3] };
 }
 
 /// Normalize vector `v`
@@ -242,11 +312,12 @@ pub inline fn magnitude(v: anytype) f32 {
 }
 
 /// a × b
-pub inline fn cross(a: Vec3, b: Vec3) Vec3 {
+pub inline fn cross(a: Vec4, b: Vec4) Vec4 {
     return .{
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
+        0,
     };
 }
 
@@ -269,6 +340,44 @@ pub fn bary(v0: anytype, v1: anytype, v2: anytype, p: Vec2) Vec3 {
     const beta = edge_cross(v2, v0, p);
     const gamma = edge_cross(v0, v1, p);
     return Vec3{ alpha, beta, gamma } * inv_area;
+}
+
+test "bench_mat" {
+    const s = @sin(Vec2{ 0.3, 0.3 });
+    const c = @cos(Vec2{ 0.3, 0.3 });
+    const clock = std.Io.Clock.boot;
+    const io = @constCast(&std.Io.Threaded.init(std.testing.allocator, .{})).io();
+    const a = roll_mat4(s[0], c[0]);
+    const b = pitch_mat4(s[1], c[1]);
+    const now = clock.now(io);
+
+    for (0..100_000) |_| {
+        const r = merge_mat4(a, b);
+        std.mem.doNotOptimizeAway(r);
+    }
+    const took = now.untilNow(io, clock);
+    std.debug.print("took: {d}ms\n", .{took.toMilliseconds()});
+    // i-j-k took: 25ms
+    // simd took:  9ms
+}
+
+test "bench_vec" {
+    const s = @sin(Vec2{ 0.3, 0.3 });
+    const c = @cos(Vec2{ 0.3, 0.3 });
+    const clock = std.Io.Clock.boot;
+    const io = @constCast(&std.Io.Threaded.init(std.testing.allocator, .{})).io();
+    const m = roll_mat4(s[0], c[0]);
+    const v = Vec4{ 2, 3, 4, 1 };
+    const now = clock.now(io);
+
+    for (0..100_000) |_| {
+        const r = mul_mat4(v, m);
+        std.mem.doNotOptimizeAway(r);
+    }
+    const took = now.untilNow(io, clock);
+    std.debug.print("took: {d}ms\n", .{took.toMilliseconds()});
+    // 1st version: 6ms
+    // 2nd version 2ms
 }
 
 test "cull" {

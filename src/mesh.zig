@@ -24,13 +24,15 @@ pub const Mesh = struct {
     /// index into specializations of `Mesh`.
     extra_index: u8,
     /// vertices
-    mesh: []Vec3,
+    mesh: []Vec4,
     /// faces. indexes `mesh`.
     faces: []usize,
 
-    /// Yaw and pitch angles.
-    rotation: Vec2 = .{ 0, 0 },
-    translate: Vec3 = .{ 0, 0, 0 },
+    /// Roll and pitch angles.
+    rotation: Vec2 = @splat(0),
+    translate: Vec4 = @splat(0),
+
+    quat: Vec4 = @splat(0),
 
     pub fn open(
         name: []const u8,
@@ -45,12 +47,12 @@ pub const Mesh = struct {
         const filebuf = buf[0..read];
 
         const verts: []usize = try gpa.alloc(usize, buf.len);
-        const tris: []Vec3 = try gpa.alloc(Vec3, buf.len);
+        const tris: []Vec4 = try gpa.alloc(Vec4, buf.len);
 
         return try parse_no_texture(filebuf, verts, tris);
     }
 
-    pub fn rasterize(self: Mesh, face_start_i: usize, tri: [3]Vec3, buf: []u8) void {
+    pub fn rasterize(self: Mesh, face_start_i: usize, tri: [3]Vec4, buf: []u8) void {
         if (utils.backface_cull(tri[0], tri[1], tri[2])) {
             return;
         }
@@ -181,7 +183,7 @@ pub const MeshTexture = struct {
         const filebuf = buf[0..read];
 
         const verts: []usize = try gpa.alloc(usize, buf.len);
-        const tris: []Vec3 = try gpa.alloc(Vec3, buf.len);
+        const tris: []Vec4 = try gpa.alloc(Vec4, buf.len);
         const uv: []Vec2 = try gpa.alloc(Vec2, buf.len);
         const mesh_texts: []usize = try gpa.alloc(usize, buf.len);
 
@@ -325,7 +327,7 @@ fn open_texture(
 var tmp: [8]usize = undefined;
 var tmp_texts: [8]usize = undefined;
 
-fn parse_no_texture(buf: []const u8, faces: []usize, vertices: []Vec3) !Mesh {
+fn parse_no_texture(buf: []const u8, faces: []usize, vertices: []Vec4) !Mesh {
     var it_lines = mem.splitScalar(u8, buf, '\n');
     var i_vert: usize = 0;
     var i_face: usize = 0;
@@ -344,6 +346,7 @@ fn parse_no_texture(buf: []const u8, faces: []usize, vertices: []Vec3) !Mesh {
                 vertices[i_vert][0] = try std.fmt.parseFloat(f32, it.next().?);
                 vertices[i_vert][1] = try std.fmt.parseFloat(f32, it.next().?);
                 vertices[i_vert][2] = try std.fmt.parseFloat(f32, it.next().?);
+                vertices[i_vert][3] = 0;
                 i_vert += 1;
             },
 
@@ -408,7 +411,7 @@ fn parse_with_texture(
     texture_name: []const u8,
     buf: []const u8,
     faces: []usize,
-    vertices: []Vec3,
+    vertices: []Vec4,
     uv: []Vec2,
     face_uv: []usize,
     arena: *std.heap.ArenaAllocator,
@@ -441,6 +444,7 @@ fn parse_with_texture(
                 vertices[i_vert][0] = try std.fmt.parseFloat(f32, it.next().?);
                 vertices[i_vert][1] = try std.fmt.parseFloat(f32, it.next().?);
                 vertices[i_vert][2] = try std.fmt.parseFloat(f32, it.next().?);
+                vertices[i_vert][3] = 0;
                 i_vert += 1;
             },
 

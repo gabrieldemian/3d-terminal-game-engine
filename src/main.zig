@@ -7,10 +7,10 @@ const mesh = @import("mesh.zig");
 const Mesh = mesh.Mesh;
 const term = @import("term.zig");
 const utils = @import("utils.zig");
-const yaw = utils.yaw;
-const pitch = utils.pitch;
 const Vec2 = utils.Vec2;
 const Vec3 = utils.Vec3;
+const Vec4 = utils.Vec4;
+const Mat4 = utils.Mat4;
 
 const move_per_sec = 7.0;
 const fps: u32 = 60;
@@ -23,7 +23,7 @@ var framebuf: [300 * 150 * term.cell_size + buf_extra]u8 = undefined;
 var cleared_framebuf: [framebuf.len - buf_extra]u8 = undefined;
 pub var zbuf_raw: [300 * 150]f32 = undefined;
 var stdinbuf: [100]u8 = undefined;
-var raw_vertex_buf: [4096 * 10]Vec3 = undefined;
+var raw_vertex_buf: [4096 * 10]Vec4 = undefined;
 const is_benchmarking = false;
 
 pub fn main(init: std.process.Init) !void {
@@ -67,8 +67,8 @@ pub fn main(init: std.process.Init) !void {
     }
 
     // globals from the camera
-    var translate: Vec3 = .{ 0, 0, 0 };
-    var rotation: Vec2 = .{ 0, 0 };
+    var translate: Vec4 = @splat(0);
+    var rotation: Vec2 = @splat(0);
     var last_fps: u64 = 0;
 
     var tiger = try mesh.MeshTexture.open(
@@ -112,6 +112,14 @@ pub fn main(init: std.process.Init) !void {
     var vertex_buf = raw_vertex_buf[0..out_len];
     var dirty = true;
 
+    var s = @sin(-rotation);
+    var c = @cos(-rotation);
+
+    var pitch_roll_mat = utils.merge_mat4(
+        utils.roll_mat4(s[0], c[0]),
+        utils.pitch_mat4(s[1], c[1]),
+    );
+
     while (!should_quit.load(.acquire)) {
         if (should_resize.swap(false, .seq_cst)) {
             term.resize(stdout);
@@ -144,9 +152,9 @@ pub fn main(init: std.process.Init) !void {
                 while (r.seek < r.end) {
                     if (key.parse(&r)) |k| {
                         const key_is_down = k.event != .release;
+                        if (k.key == 'c' and k.mod.ctrl) should_quit.store(true, .release);
                         inline for (@typeInfo(@TypeOf(curr_keys_down)).@"struct".field_names) |n| {
                             if (k.key == n[0]) @field(curr_keys_down, n) = key_is_down;
-                            if (k.key == 'c' and k.mod.ctrl) should_quit.store(true, .release);
                         }
                     } else {
                         break;
@@ -163,18 +171,43 @@ pub fn main(init: std.process.Init) !void {
         inline for (0.., @typeInfo(@TypeOf(curr_keys_down)).@"struct".field_names) |i, n| {
             if (@field(curr_keys_down, n)) {
                 dirty = true;
+
                 switch (i) {
-                    0 => translate += yaw(Vec3{ 0, 0, d }, rotation[0]),
-                    1 => translate += yaw(Vec3{ d, 0, 0 }, rotation[0]),
-                    2 => translate += yaw(Vec3{ 0, 0, -d }, rotation[0]),
-                    3 => translate += yaw(Vec3{ -d, 0, 0 }, rotation[0]),
-                    4 => rotation[0] += d * 0.3,
-                    5 => rotation[1] -= d * 0.3,
-                    6 => rotation[1] += d * 0.3,
-                    7 => rotation[0] -= d * 0.3,
-                    8 => translate += Vec3{ 0, -d, 0 },
-                    9 => translate += Vec3{ 0, d, 0 },
+                    0 => { // w
+                        translate[0] -= d * s[1];
+                        translate[2] += d * c[1];
+                    },
+                    1 => { // a
+                        translate[0] += d * c[1];
+                        translate[2] += d * s[1];
+                    },
+                    2 => { // s
+                        translate[0] += d * s[1];
+                        translate[2] -= d * c[1];
+                    },
+                    3 => { // d
+                        translate[0] -= d * c[1];
+                        translate[2] -= d * s[1];
+                    },
+                    4 => rotation[1] += d * 0.3, // h
+                    5 => rotation[0] -= d * 0.3, // j
+                    6 => rotation[0] += d * 0.3, // k
+                    7 => rotation[1] -= d * 0.3, // l
+                    8 => translate[1] -= d,
+                    9 => translate[1] += d,
                     else => unreachable,
+                }
+                switch (i) {
+                    // hjkl
+                    4...7 => {
+                        s = @sin(-rotation);
+                        c = @cos(-rotation);
+                        pitch_roll_mat = utils.merge_mat4(
+                            utils.roll_mat4(s[0], c[0]),
+                            utils.pitch_mat4(s[1], c[1]),
+                        );
+                    },
+                    else => {},
                 }
             }
         }
@@ -192,10 +225,11 @@ pub fn main(init: std.process.Init) !void {
             var vi: usize = 0;
             for (meshes) |mesh_| {
                 for (0..mesh_.mesh.len) |i| {
-                    vertex_buf[vi] = pitch(
-                        yaw(mesh_.mesh[i] + translate + mesh_.translate, -rotation[0]),
-                        -rotation[1],
-                    );
+                    vertex_buf[vi] =
+                        utils.mul_mat4(
+                            mesh_.mesh[i] + translate + mesh_.translate,
+                            pitch_roll_mat,
+                        );
                     vi += 1;
                 }
             }
@@ -210,7 +244,7 @@ pub fn main(init: std.process.Init) !void {
             for (meshes) |mesh_| {
                 for (0..mesh_.faces.len / 3) |face_i| {
                     const face_start = 3 * face_i;
-                    const tri = [_]Vec3{
+                    const tri = [_]Vec4{
                         vertex_buf[out_skip..][mesh_.faces[face_start + 0]],
                         vertex_buf[out_skip..][mesh_.faces[face_start + 1]],
                         vertex_buf[out_skip..][mesh_.faces[face_start + 2]],
