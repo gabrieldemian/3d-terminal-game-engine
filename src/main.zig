@@ -220,7 +220,7 @@ pub fn main(init: std.process.Init) !void {
         // simulate movement and camera rotation.
         if (dirty) {
             @memcpy(buf, cleared);
-            @memset(zbuf, 1);
+            @memset(zbuf, std.math.inf(f32));
 
             var vi: usize = 0;
             for (meshes) |mesh_| {
@@ -228,7 +228,7 @@ pub fn main(init: std.process.Init) !void {
                     vertex_buf[vi] =
                         utils.mul_mat4(
                             mesh_.mesh[i] + translate + mesh_.translate,
-                            pitch_roll_mat,
+                            &pitch_roll_mat,
                         );
                     vi += 1;
                 }

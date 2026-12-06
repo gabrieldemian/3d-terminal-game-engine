@@ -346,7 +346,7 @@ fn parse_no_texture(buf: []const u8, faces: []usize, vertices: []Vec4) !Mesh {
                 vertices[i_vert][0] = try std.fmt.parseFloat(f32, it.next().?);
                 vertices[i_vert][1] = try std.fmt.parseFloat(f32, it.next().?);
                 vertices[i_vert][2] = try std.fmt.parseFloat(f32, it.next().?);
-                vertices[i_vert][3] = 0;
+                vertices[i_vert][3] = 1;
                 i_vert += 1;
             },
 
@@ -444,7 +444,7 @@ fn parse_with_texture(
                 vertices[i_vert][0] = try std.fmt.parseFloat(f32, it.next().?);
                 vertices[i_vert][1] = try std.fmt.parseFloat(f32, it.next().?);
                 vertices[i_vert][2] = try std.fmt.parseFloat(f32, it.next().?);
-                vertices[i_vert][3] = 0;
+                vertices[i_vert][3] = 1;
                 i_vert += 1;
             },
 

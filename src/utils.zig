@@ -18,7 +18,7 @@ const camera = Vec4{ 0, 0, 0, 0 };
 /// Backface culling.
 /// Returns true if the triangle should be culled.
 pub inline fn backface_cull(v0: Vec4, v1: Vec4, v2: Vec4) bool {
-    return dot(cross(v1 - v0, v2 - v0), camera - v0) < 0;
+    return dot(cross2(v1 - v0, v2 - v0), camera - v0) < 0;
 }
 
 /// Backface culling in NDC space.
@@ -30,7 +30,7 @@ pub inline fn backface_cull_ndc(v0: Vec3, v1: Vec3, v2: Vec3) bool {
 
 /// Return the normal of a triangle (a ray that points outwards).
 pub inline fn normal(v0: Vec3, v1: Vec3, v2: Vec3) Vec3 {
-    return norm(cross(v1 - v0, v2 - v0));
+    return norm(cross2(v1 - v0, v2 - v0));
 }
 
 /// Cast a ray between point `p` and triangle `v` and return the dot product.
@@ -63,29 +63,31 @@ pub inline fn screen_space(ndc: Vec4) Vec4 {
 
 const fovy = math.pi / 4.0;
 const fovy_tan = @tan(fovy);
-pub const near = 0.1;
-pub const far = 300;
+const near = 0.1;
+const far = 300;
 pub const top = near * fovy_tan;
-pub var right: f32 = 0;
-pub var mul: Vec4 = @splat(0);
-pub var add: Vec4 = @splat(0);
+pub var projection_matrix: Mat4 = undefined;
+
+pub inline fn proj_mat(r: f32) Mat4 {
+    return .{
+        .{ near / r, 0, 0, 0 },
+        .{ 0, near / top, 0, 0 },
+        .{ 0, 0, (far + near) / (near - far), (2 * far * near) / (near - far) },
+        .{ 0, 0, -1, 0 },
+    };
+}
 
 /// Project from world space to clip space.
 /// OpenGL symmetric matrix.
 /// After perspective divide NDC: lr [-1 1] bt [-1 1] nf [0 1]
-pub fn project(v: Vec4) Vec4 {
+pub inline fn project(v: Vec4) Vec4 {
     // deg = rad * 180 / PI
     // math.pi / 2 = 180/2 = 90°
-    // math.pi / 3 = 180/3 = 60°
-    // this is symmetric so it assumes that
-    // bottom = -top and left = -right
-    const xc = v[0] * (near / right);
-    const yc = v[1] * (near / top);
-    const zc = v[2] * (far + near) / (near - far) +
-        (2 * far * near) / (near - far);
-    const w = -v[2];
+    return mul_mat4(v, &projection_matrix);
+}
 
-    return .{ xc, yc, zc, w };
+pub inline fn project2(v: Vec4, m: *const Mat4) Vec4 {
+    return mul_mat4(v, m);
 }
 
 var clipbuf: [24]Vec4 = undefined;
@@ -253,7 +255,7 @@ pub inline fn roll_mat4(s: f32, c: f32) Mat4 {
     // zig fmt: on
 }
 
-pub inline fn mul_mat4(v: Vec4, m: Mat4) Vec4 {
+pub inline fn mul_mat4(v: Vec4, m: *const Mat4) Vec4 {
     @setFloatMode(.optimized);
     // x0 y0 z0 w0
     // x1 y1 z1 w1
@@ -285,22 +287,6 @@ pub inline fn merge_mat4(a: Mat4, b: Mat4) Mat4 {
     return r;
 }
 
-/// Rotate around Y
-pub fn yaw2(v: Vec4, s: f32, c: f32) Vec4 {
-    return .{ v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c, v[3] };
-}
-
-fn pitch(v: Vec4, a: f32) Vec4 {
-    const sin = @sin(a);
-    const cos = @cos(a);
-    return .{ v[0], v[1] * cos - v[2] * sin, v[1] * sin + v[2] * cos, v[3] };
-}
-
-/// Rotate around X
-pub fn pitch2(v: Vec4, s: f32, c: f32) Vec4 {
-    return .{ v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c, v[3] };
-}
-
 /// Normalize vector `v`
 pub inline fn norm(v: anytype) @TypeOf(v) {
     return v / @as(@TypeOf(v), @splat(magnitude(v)));
@@ -319,6 +305,14 @@ pub inline fn cross(a: Vec4, b: Vec4) Vec4 {
         a[0] * b[1] - a[1] * b[0],
         0,
     };
+}
+
+pub inline fn cross2(a: Vec4, b: Vec4) Vec4 {
+    const mask = @Vector(4, i32){ 1, 2, 0, 3 };
+    const a_yzx = @shuffle(f32, a, undefined, mask);
+    const b_yzx = @shuffle(f32, b, undefined, mask);
+    const c = a * b_yzx - a_yzx * b;
+    return @shuffle(f32, c, undefined, mask);
 }
 
 /// a · b
@@ -340,6 +334,40 @@ pub fn bary(v0: anytype, v1: anytype, v2: anytype, p: Vec2) Vec3 {
     const beta = edge_cross(v2, v0, p);
     const gamma = edge_cross(v0, v1, p);
     return Vec3{ alpha, beta, gamma } * inv_area;
+}
+
+test "bench_cross" {
+    const v0 = Vec4{ 0.3, 0.3, 0.3, 1 };
+    const v1 = Vec4{ 0.7, 1.8, 2.1, 1 };
+    const clock = std.Io.Clock.boot;
+    const io = @constCast(&std.Io.Threaded.init(std.testing.allocator, .{})).io();
+    const now = clock.now(io);
+
+    for (0..100_000_0) |_| {
+        const r = cross2(v0, v1);
+        std.mem.doNotOptimizeAway(r);
+    }
+    const took = now.untilNow(io, clock);
+    std.debug.print("took: {d}ms\n", .{took.toMilliseconds()});
+    // took: 17ms
+    // took: 10ms
+}
+
+test "bench_project" {
+    const m = proj_mat(10);
+    const v0 = Vec4{ 0.3, 0.3, 0.3, 1 };
+    const clock = std.Io.Clock.boot;
+    const io = @constCast(&std.Io.Threaded.init(std.testing.allocator, .{})).io();
+    const now = clock.now(io);
+
+    for (0..100_000_0) |_| {
+        const r = project2(v0, &m);
+        std.mem.doNotOptimizeAway(r);
+    }
+    const took = now.untilNow(io, clock);
+    std.debug.print("took: {d}ms\n", .{took.toMilliseconds()});
+    // took: 20ms
+    // took: 18ms
 }
 
 test "bench_mat" {
