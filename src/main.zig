@@ -5,6 +5,8 @@ const colors = @import("colors.zig");
 const key = @import("key.zig");
 const mesh = @import("mesh.zig");
 const Mesh = mesh.Mesh;
+const quat = @import("quat.zig");
+const Quat = quat.Quat;
 const term = @import("term.zig");
 const utils = @import("utils.zig");
 const Vec2 = utils.Vec2;
@@ -68,6 +70,7 @@ pub fn main(init: std.process.Init) !void {
 
     // globals from the camera
     var translate: Vec4 = @splat(0);
+    // roll and pitch angles.
     var rotation: Vec2 = @splat(0);
     var last_fps: u64 = 0;
 
@@ -111,13 +114,13 @@ pub fn main(init: std.process.Init) !void {
     var vertex_buf = raw_vertex_buf[0..out_len];
     var dirty = true;
 
-    var s = @sin(-rotation);
-    var c = @cos(-rotation);
-
-    var pitch_roll_mat = utils.merge_mat4(
-        utils.roll_mat4(s[0], c[0]),
-        utils.pitch_mat4(s[1], c[1]),
-    );
+    var s = @sin(rotation);
+    var c = @cos(rotation);
+    // var pitch_roll_mat = utils.merge_mat4(
+    //     utils.roll_mat4(s[0], c[0]),
+    //     utils.pitch_mat4(s[1], c[1]),
+    // );
+    var qmat = Quat.from_unit_and_angle(.{ 0, 1, 0 }, rotation[1]).mat4();
 
     while (!should_quit.load(.acquire)) {
         if (should_resize.swap(false, .seq_cst)) {
@@ -188,10 +191,10 @@ pub fn main(init: std.process.Init) !void {
                         translate[0] -= d * c[1];
                         translate[2] -= d * s[1];
                     },
-                    4 => rotation[1] += d * 0.3, // h
-                    5 => rotation[0] -= d * 0.3, // j
-                    6 => rotation[0] += d * 0.3, // k
-                    7 => rotation[1] -= d * 0.3, // l
+                    4 => rotation[1] -= d * 0.3, // h
+                    5 => rotation[0] += d * 0.3, // j
+                    6 => rotation[0] -= d * 0.3, // k
+                    7 => rotation[1] += d * 0.3, // l
                     8 => translate[1] -= d,
                     9 => translate[1] += d,
                     else => unreachable,
@@ -199,12 +202,19 @@ pub fn main(init: std.process.Init) !void {
                 switch (i) {
                     // hjkl
                     4...7 => {
-                        s = @sin(-rotation);
-                        c = @cos(-rotation);
-                        pitch_roll_mat = utils.merge_mat4(
-                            utils.roll_mat4(s[0], c[0]),
-                            utils.pitch_mat4(s[1], c[1]),
-                        );
+                        s = @sin(rotation);
+                        c = @cos(rotation);
+                        qmat = Quat.from_unit_and_angle(
+                            .{ 1, 0, 0 },
+                            rotation[0],
+                        ).merge(Quat.from_unit_and_angle(
+                            .{ 0, 1, 0 },
+                            rotation[1],
+                        )).mat4();
+                        // pitch_roll_mat = utils.merge_mat4(
+                        //     utils.roll_mat4(s[0], c[0]),
+                        //     utils.pitch_mat4(s[1], c[1]),
+                        // );
                     },
                     else => {},
                 }
@@ -224,10 +234,15 @@ pub fn main(init: std.process.Init) !void {
             var vi: usize = 0;
             for (meshes) |mesh_| {
                 for (0..mesh_.mesh.len) |i| {
+                    // vertex_buf[vi] =
+                    //     utils.mul_mat4(
+                    //         mesh_.mesh[i] + translate + mesh_.translate,
+                    //         &pitch_roll_mat,
+                    //     );
                     vertex_buf[vi] =
                         utils.mul_mat4(
                             mesh_.mesh[i] + translate + mesh_.translate,
-                            &pitch_roll_mat,
+                            &qmat,
                         );
                     vi += 1;
                 }

@@ -10,6 +10,7 @@ pub const Vec4 = @Vector(4, f32);
 pub const Vec9 = @Vector(9, f32);
 pub const Vec12 = @Vector(12, f32);
 pub const Mat4 = [4]Vec4;
+pub const Mat3 = [3]Vec3;
 
 const light = norm(Vec3{ 0, 0, -0.0001 });
 const light2 = norm(Vec4{ 0, 0, -0.0001, 0 });
@@ -249,6 +250,15 @@ pub inline fn roll_mat4(s: f32, c: f32) Mat4 {
     // zig fmt: on
 }
 
+pub inline fn mul_mat3(v: Vec3, m: *const Mat3) Vec3 {
+    @setFloatMode(.optimized);
+    return .{
+        @reduce(.Add, v * m[0]),
+        @reduce(.Add, v * m[1]),
+        @reduce(.Add, v * m[2]),
+    };
+}
+
 pub inline fn mul_mat4(v: Vec4, m: *const Mat4) Vec4 {
     @setFloatMode(.optimized);
     // x0 y0 z0 w0
@@ -330,14 +340,6 @@ pub fn bary(v0: anytype, v1: anytype, v2: anytype, p: Vec2) Vec3 {
     return Vec3{ alpha, beta, gamma } * inv_area;
 }
 
-test "merge_mat" {
-    const mroll = roll_mat4(1, 2);
-    const mpitch = pitch_mat4(1, 2);
-    std.debug.print("{any}\n", .{mroll});
-    std.debug.print("{any}\n", .{mpitch});
-    std.debug.print("{any}\n", .{merge_mat4(mroll, mpitch)});
-}
-
 test "bench_cross" {
     const v0 = Vec4{ 0.3, 0.3, 0.3, 1 };
     const v1 = Vec4{ 0.7, 1.8, 2.1, 1 };
@@ -400,14 +402,13 @@ test "bench_vec" {
     const v = Vec4{ 2, 3, 4, 1 };
     const now = clock.now(io);
 
-    for (0..100_000) |_| {
-        const r = mul_mat4(v, m);
+    for (0..1_000_000) |_| {
+        const r = mul_mat4(v, &m);
         std.mem.doNotOptimizeAway(r);
     }
     const took = now.untilNow(io, clock);
     std.debug.print("took: {d}ms\n", .{took.toMilliseconds()});
-    // 1st version: 6ms
-    // 2nd version 2ms
+    // 9ms to 13 ms
 }
 
 test "cull" {
