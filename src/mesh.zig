@@ -16,7 +16,7 @@ const Vec2 = utils.Vec2;
 
 const MeshKind = enum(u8) { texture, no_texture };
 
-var mesh_textures: [255]MeshTexture = undefined;
+var mesh_textures: [256]MeshTexture = undefined;
 var textures_len: u8 = 0;
 
 pub const Mesh = struct {
@@ -75,7 +75,7 @@ pub const Mesh = struct {
         }
 
         const ndcs = utils.clip(o0, o1, o2);
-        const light = utils.lumi(tri[0], tri[1], tri[2]);
+        const light = utils.lumi2(tri[0], tri[1], tri[2]);
 
         for (0..ndcs.len / 3) |_i| {
             const i = _i * 3;
@@ -228,10 +228,12 @@ pub const MeshTexture = struct {
         const sp0 = sp[0];
         const sp1 = sp[1];
         const sp2 = sp[2];
+
         // original/parent triangle, before clipping, in screen space
         const o0 = o[0];
         const o1 = o[1];
         const o2 = o[2];
+
         const x_min = @max(@as(i32, @floor(@min(sp0[0], sp1[0], sp2[0]))), -term.half_cols);
         const x_max = @min(@as(i32, @ceil(@max(sp0[0], sp1[0], sp2[0]))), term.half_cols);
         const y_min = @max(@as(i32, @floor(@min(sp0[1], sp1[1], sp2[1]))), -term.half_rows);
@@ -287,7 +289,7 @@ pub const MeshTexture = struct {
         const vs = Vec3{ uv0[1], uv1[1], uv2[1] };
 
         // clip space Ws
-        const L = Vec3{ 1.0 / o0[3], 1.0 / o1[3], 1.0 / o2[3] };
+        const L = Vec3{ 1, 1, 1 } / Vec3{ o0[3], o1[3], o2[3] };
 
         var y = y_min;
         while (y < y_max) : (y += 1) {
@@ -345,9 +347,6 @@ fn open_texture(
     return image;
 }
 
-var tmp: [8]usize = undefined;
-var tmp_texts: [8]usize = undefined;
-
 const ParseTexture = struct {
     face_uvs: []usize,
     texture_name: []const u8,
@@ -366,6 +365,8 @@ fn parse_no_texture(
     var it_lines = mem.splitScalar(u8, buf, '\n');
     var i_vert: usize = 0;
     var i_face: usize = 0;
+    var tmp: [8]usize = undefined;
+    var tmp_texts: [8]usize = undefined;
 
     while (it_lines.next()) |line| {
         if (line.len < 1) continue;

@@ -10,9 +10,7 @@ const Quat = quat.Quat;
 const term = @import("term.zig");
 const utils = @import("utils.zig");
 const Vec2 = utils.Vec2;
-const Vec3 = utils.Vec3;
 const Vec4 = utils.Vec4;
-const Mat4 = utils.Mat4;
 
 const move_per_sec = 7.0;
 const fps = 60;
@@ -47,7 +45,6 @@ pub fn main(init: std.process.Init) !void {
 
     var framebuf_raw =
         try arena_alloc.alloc(u8, @as(usize, term.rows) * term.cols * term.cell_size + buf_extra);
-    var cleared = try arena_alloc.alloc(u8, framebuf_raw.len - buf_extra);
 
     framebuf_raw[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
     var framebuf = framebuf_raw[buf_extra..];
@@ -71,6 +68,7 @@ pub fn main(init: std.process.Init) !void {
     } = @fromBackingInt(0);
 
     var zbuf = try arena_alloc.alloc(f32, @as(usize, term.cols) * term.rows);
+    var cleared = try arena_alloc.alloc(u8, framebuf.len);
     for (0..zbuf.len) |i| {
         term.put_clear_cell(cleared, i);
     }
@@ -124,15 +122,13 @@ pub fn main(init: std.process.Init) !void {
 
     var s = @sin(rotation);
     var c = @cos(rotation);
-    // var pitch_roll_mat = utils.merge_mat4(
-    //     utils.roll_mat4(s[0], c[0]),
-    //     utils.pitch_mat4(s[1], c[1]),
-    // );
     var qmat = Quat.from_unit_and_angle(.{ 0, 1, 0 }, rotation[1]).mat4();
 
     while (!should_quit) {
         if (should_resize) {
-            should_resize = true;
+            should_resize = false;
+            dirty = true;
+
             term.resize(stdout);
 
             const new_len =
@@ -148,8 +144,8 @@ pub fn main(init: std.process.Init) !void {
             for (0..zbuf.len) |i| {
                 term.put_clear_cell(cleared, i);
             }
-            dirty = true;
         }
+
         const fr_until_now = last.untilNow(init.io, clock);
         const dt_ns = last.untilNow(init.io, clock).toNanoseconds();
         // nanos to millis
@@ -190,7 +186,6 @@ pub fn main(init: std.process.Init) !void {
         inline for (0.., @typeInfo(@TypeOf(curr_keys_down)).@"struct".field_names) |i, n| {
             if (@field(curr_keys_down, n)) {
                 dirty = true;
-
                 switch (i) {
                     0 => { // w
                         translate[0] -= d * s[1];
@@ -251,11 +246,6 @@ pub fn main(init: std.process.Init) !void {
             var vi: usize = 0;
             for (meshes) |mesh_| {
                 for (0..mesh_.mesh.len) |i| {
-                    // vertex_buf[vi] =
-                    //     utils.mul_mat4(
-                    //         mesh_.mesh[i] + translate + mesh_.translate,
-                    //         &pitch_roll_mat,
-                    //     );
                     vertex_buf[vi] =
                         utils.mul_mat4(
                             mesh_.mesh[i] + translate + mesh_.translate,
@@ -270,7 +260,7 @@ pub fn main(init: std.process.Init) !void {
         // world space -> backface cull -> project (clip space, divide, NDC)
         // -> clip -> screen space 2D -> rasterize
         if (dirty) {
-            // dirty = false;
+            dirty = false;
             var out_skip: usize = 0;
             for (meshes) |mesh_| {
                 for (0..mesh_.faces.len / 3) |face_i| {
@@ -299,13 +289,14 @@ pub fn main(init: std.process.Init) !void {
             frames = 0;
             fps_ns = 0;
         }
-        const v = last_fps % 10000;
-        inline for (.{ 1000, 100, 10, 1 }, 0..) |div, i| {
+        const v = last_fps % 10_000;
+        inline for (.{ 10_000, 1_000, 100, 10, 1 }, 0..) |div, i| {
             const num: u8 = @intCast((v / div) % 10);
-            term.put_cell_fg(framebuf, i, colors.RED, '0' + num);
+            term.put_cell_fg(framebuf, i, colors.GREEN, '0' + num);
         }
+        term.put_cell_bg(framebuf, 0, colors.BLACK);
 
-        try stdout.writeStreamingAll(init.io, framebuf_raw[0 .. framebuf.len + buf_extra]);
+        try stdout.writeStreamingAll(init.io, framebuf_raw);
         if (is_benchmarking) {
             break;
         }

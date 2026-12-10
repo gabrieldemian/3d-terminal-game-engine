@@ -17,27 +17,13 @@ pub var halfcolsrows = utils.Vec4{ 1, 1, 1, 1 };
 pub var colsrows = utils.Vec2{ 1, 1 };
 pub var aspect: f32 = 8;
 
-pub const terminal_scale = root.Vec3{ 0.5, 0.5, 1 };
-
 // \x1b[38;2;25;10;200mtext_go_here
 inline fn put_cell(buf: []u8, i: usize, rgb: colors.RGB, char: u8, code: ColorType) void {
-    const offset = i * 20;
-    const c: @Vector(3, u8) = @intFromFloat(rgb);
-    const r = c[0];
-    const g = c[1];
-    const b = c[2];
-    buf[offset..][0..20].* = .{
+    const r, const g, const b = @as(@Vector(3, u8), @trunc(rgb));
+    buf[i * cell_size ..][0..cell_size].* = .{
         0x1b,          '[',                 @backingInt(code),   '8',          ';',           '2',                 ';',
         '0' + r / 100, '0' + (r / 10) % 10, '0' + r % 10,        ';',          '0' + g / 100, '0' + (g / 10) % 10, '0' + g % 10,
         ';',           '0' + b / 100,       '0' + (b / 10) % 10, '0' + b % 10, 'm',           char,
-    };
-}
-
-pub inline fn put_clear_cell(buf: []u8, i: usize) void {
-    const offset: usize = i * cell_size;
-    buf[offset..][0..20].* = .{
-        0x1b, '[', '0', '0', '0', '0', '0', '0', '0', '0',
-        ';',  '0', '0', '0', ';', '0', '0', '0', 'm', ' ',
     };
 }
 
@@ -47,6 +33,10 @@ pub inline fn put_cell_fg(buf: []u8, i: usize, rgb: colors.RGB, char: u8) void {
 
 pub inline fn put_cell_bg(buf: []u8, i: usize, rgb: colors.RGB) void {
     put_cell(buf, i, std.math.clamp(@round(rgb), colors.BLACK, colors.WHITE), ' ', .bg);
+}
+
+pub inline fn put_clear_cell(buf: []u8, i: usize) void {
+    buf[i * cell_size ..][0..cell_size].* = "\x1b[00000000;000;000m ".*;
 }
 
 var orig: posix.termios = undefined;
@@ -69,6 +59,7 @@ pub fn leave_raw_mode() !void {
 fn handle_sigint(_: posix.SIG) callconv(.c) void {
     root.should_quit = true;
 }
+
 fn handle_sigwinch(_: posix.SIG) callconv(.c) void {
     root.should_resize = true;
 }
