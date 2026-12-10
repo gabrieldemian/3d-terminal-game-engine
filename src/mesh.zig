@@ -46,55 +46,60 @@ pub const Mesh = struct {
         const read = try file.readPositionalAll(io, buf, 0);
         const filebuf = buf[0..read];
 
-        const verts: []usize = try gpa.alloc(usize, buf.len);
-        const tris: []Vec4 = try gpa.alloc(Vec4, buf.len);
+        const faces: []usize = try gpa.alloc(usize, buf.len);
+        const vertices: []Vec4 = try gpa.alloc(Vec4, buf.len);
 
-        return try parse_no_texture(filebuf, verts, tris);
+        return try parse_no_texture(null, filebuf, faces, vertices);
     }
 
-    pub fn rasterize(
-        self: Mesh,
-        zbuf: []f32,
-        face_start_i: usize,
-        tri: [3]Vec4,
-        buf: []u8,
-    ) void {
+    pub fn rasterize(self: Mesh, ctx: *const root.RasterCtx) void {
+        const tri = [_]Vec4{
+            ctx.vertbuf[self.faces[ctx.face_start_i + 0]],
+            ctx.vertbuf[self.faces[ctx.face_start_i + 1]],
+            ctx.vertbuf[self.faces[ctx.face_start_i + 2]],
+        };
+        if (tri[0][2] > 0 and tri[1][2] > 0 and tri[2][2] > 0) {
+            return;
+        }
         if (utils.backface_cull(tri[0], tri[1], tri[2])) {
             return;
         }
 
-        const c0 = utils.project(tri[0]);
-        const c1 = utils.project(tri[1]);
-        const c2 = utils.project(tri[2]);
+        // original triangle before clipping
+        const o0 = utils.project(tri[0]);
+        const o1 = utils.project(tri[1]);
+        const o2 = utils.project(tri[2]);
 
-        if (utils.outside_frustum(c0, c1, c2)) {
+        if (utils.outside_frustum(o0, o1, o2)) {
             return;
         }
 
-        const ndcs = utils.clip(c0, c1, c2);
-        const light = utils.lumi2(tri[0], tri[1], tri[2]);
+        const ndcs = utils.clip(o0, o1, o2);
+        const light = utils.lumi(tri[0], tri[1], tri[2]);
 
         for (0..ndcs.len / 3) |_i| {
             const i = _i * 3;
+
+            const sp = &[3]Vec4{
+                utils.screen_space(ndcs[i + 0]),
+                utils.screen_space(ndcs[i + 1]),
+                utils.screen_space(ndcs[i + 2]),
+            };
+
             switch (self.kind) {
                 .no_texture => Mesh.rasterize_notexture(
-                    zbuf,
-                    utils.screen_space(ndcs[i + 0]),
-                    utils.screen_space(ndcs[i + 1]),
-                    utils.screen_space(ndcs[i + 2]),
-                    buf,
+                    ctx,
+                    sp,
                     light,
                 ),
                 .texture => mesh_textures[self.extra_index].rasterize(
-                    zbuf,
-                    utils.screen_space(utils.to_ndc(c0)),
-                    utils.screen_space(utils.to_ndc(c1)),
-                    utils.screen_space(utils.to_ndc(c2)),
-                    utils.screen_space(ndcs[i + 0]),
-                    utils.screen_space(ndcs[i + 1]),
-                    utils.screen_space(ndcs[i + 2]),
-                    face_start_i,
-                    buf,
+                    ctx,
+                    &[3]Vec4{
+                        utils.screen_space(utils.to_ndc(o0)),
+                        utils.screen_space(utils.to_ndc(o1)),
+                        utils.screen_space(utils.to_ndc(o2)),
+                    },
+                    sp,
                     light,
                 ),
             }
@@ -102,39 +107,39 @@ pub const Mesh = struct {
     }
 
     fn rasterize_notexture(
-        zbuf: []f32,
-        v0: Vec4,
-        v1: Vec4,
-        v2: Vec4,
-        buf: []u8,
+        ctx: *const root.RasterCtx,
+        sp: *const [3]Vec4,
         light: Vec3,
     ) void {
-        const x_min = @max(@as(i32, @floor(@min(v0[0], v1[0], v2[0]))), -term.half_cols);
-        const x_max = @min(@as(i32, @ceil(@max(v0[0], v1[0], v2[0]))), term.half_cols);
-        const y_min = @max(@as(i32, @floor(@min(v0[1], v1[1], v2[1]))), -term.half_rows);
-        const y_max = @min(@as(i32, @ceil(@max(v0[1], v1[1], v2[1]))), term.half_rows);
+        const sp0 = sp[0];
+        const sp1 = sp[1];
+        const sp2 = sp[2];
+        const x_min = @max(@as(i32, @floor(@min(sp0[0], sp1[0], sp2[0]))), -term.half_cols);
+        const x_max = @min(@as(i32, @ceil(@max(sp0[0], sp1[0], sp2[0]))), term.half_cols);
+        const y_min = @max(@as(i32, @floor(@min(sp0[1], sp1[1], sp2[1]))), -term.half_rows);
+        const y_max = @min(@as(i32, @ceil(@max(sp0[1], sp1[1], sp2[1]))), term.half_rows);
 
         var topleft = Vec3{ @floatFromInt(x_min), @floatFromInt(y_min), 0 };
         topleft += @splat(0.5);
 
         const bias: Vec3 = .{
-            if (is_top_left(v1, v2)) 0 else -0.0000001,
-            if (is_top_left(v2, v0)) 0 else -0.0000001,
-            if (is_top_left(v0, v1)) 0 else -0.0000001,
+            if (is_top_left(sp1, sp2)) 0 else -0.0000001,
+            if (is_top_left(sp2, sp0)) 0 else -0.0000001,
+            if (is_top_left(sp0, sp1)) 0 else -0.0000001,
         };
 
-        const inv_area = 1.0 / utils.edge_cross(v0, v1, v2);
+        const inv_area = 1.0 / utils.edge_cross(sp0, sp1, sp2);
         const inv_area_vec = @as(Vec3, @splat(inv_area));
 
         var wleft = (Vec3{
-            utils.edge_cross(v1, v2, topleft),
-            utils.edge_cross(v2, v0, topleft),
-            utils.edge_cross(v0, v1, topleft),
+            utils.edge_cross(sp1, sp2, topleft),
+            utils.edge_cross(sp2, sp0, topleft),
+            utils.edge_cross(sp0, sp1, topleft),
         } + bias);
 
-        const dw_dx = Vec3{ v1[1] - v2[1], v2[1] - v0[1], v0[1] - v1[1] };
-        const dw_dy = Vec3{ v2[0] - v1[0], v0[0] - v2[0], v1[0] - v0[0] };
-        const zs = Vec3{ v0[2], v1[2], v2[2] };
+        const dw_dx = Vec3{ sp1[1] - sp2[1], sp2[1] - sp0[1], sp0[1] - sp1[1] };
+        const dw_dy = Vec3{ sp2[0] - sp1[0], sp0[0] - sp2[0], sp1[0] - sp0[0] };
+        const zs = Vec3{ sp0[2], sp1[2], sp2[2] };
 
         const dz_dx = @reduce(.Add, dw_dx * zs * inv_area_vec);
         const dz_dy = @reduce(.Add, dw_dy * zs * inv_area_vec);
@@ -157,11 +162,11 @@ pub const Mesh = struct {
                     continue;
                 }
                 const col: usize = @intCast(term.half_cols + x);
-                if (z >= zbuf[row_start + col]) {
+                if (z >= ctx.zbuf[row_start + col]) {
                     continue;
                 }
-                zbuf[row_start + col] = z;
-                term.put_cell_bg(buf, row_start + col, color);
+                ctx.zbuf[row_start + col] = z;
+                term.put_cell_bg(ctx.framebuf, row_start + col, color);
             }
             wleft += dw_dy;
             z_left += dz_dy;
@@ -179,13 +184,13 @@ pub const MeshTexture = struct {
     img: zigimg.Image,
 
     pub fn open(
-        name: []const u8,
-        texture: []const u8,
+        file_name: []const u8,
+        texture_name: []const u8,
         arena: *std.heap.ArenaAllocator,
         io: Io,
     ) !Mesh {
         const gpa = arena.allocator();
-        const file = try Io.Dir.cwd().openFile(io, name, .{});
+        const file = try Io.Dir.cwd().openFile(io, file_name, .{});
 
         var buf = try gpa.alloc(u8, try file.length(io));
         const read = try file.readPositionalAll(io, buf, 0);
@@ -194,81 +199,87 @@ pub const MeshTexture = struct {
         const verts: []usize = try gpa.alloc(usize, buf.len);
         const tris: []Vec4 = try gpa.alloc(Vec4, buf.len);
         const uv: []Vec2 = try gpa.alloc(Vec2, buf.len);
-        const mesh_texts: []usize = try gpa.alloc(usize, buf.len);
+        const face_uvs: []usize = try gpa.alloc(usize, buf.len);
 
-        return try parse_with_texture(
-            texture,
+        var opts = ParseTexture{
+            .face_uvs = face_uvs,
+            .texture_name = texture_name,
+            .arena = arena,
+            .uv = uv,
+            .io = io,
+        };
+
+        return try parse_no_texture(
+            &opts,
             filebuf,
             verts,
             tris,
-            uv,
-            mesh_texts,
-            arena,
-            io,
         );
     }
 
     pub fn rasterize(
         self: MeshTexture,
-        zbuf: []f32,
-        c0: Vec4,
-        c1: Vec4,
-        c2: Vec4,
-        v0: Vec4,
-        v1: Vec4,
-        v2: Vec4,
-        start_face_i: usize,
-        buf: []u8,
+        ctx: *const root.RasterCtx,
+        o: *const [3]Vec4,
+        sp: *const [3]Vec4,
         light: Vec3,
     ) void {
-        const x_min = @max(@as(i32, @floor(@min(v0[0], v1[0], v2[0]))), -term.half_cols);
-        const x_max = @min(@as(i32, @ceil(@max(v0[0], v1[0], v2[0]))), term.half_cols);
-        const y_min = @max(@as(i32, @floor(@min(v0[1], v1[1], v2[1]))), -term.half_rows);
-        const y_max = @min(@as(i32, @ceil(@max(v0[1], v1[1], v2[1]))), term.half_rows);
+        // screen space clipped triangle
+        const sp0 = sp[0];
+        const sp1 = sp[1];
+        const sp2 = sp[2];
+        // original/parent triangle, before clipping, in screen space
+        const o0 = o[0];
+        const o1 = o[1];
+        const o2 = o[2];
+        const x_min = @max(@as(i32, @floor(@min(sp0[0], sp1[0], sp2[0]))), -term.half_cols);
+        const x_max = @min(@as(i32, @ceil(@max(sp0[0], sp1[0], sp2[0]))), term.half_cols);
+        const y_min = @max(@as(i32, @floor(@min(sp0[1], sp1[1], sp2[1]))), -term.half_rows);
+        const y_max = @min(@as(i32, @ceil(@max(sp0[1], sp1[1], sp2[1]))), term.half_rows);
 
         var topleft = Vec3{ @floatFromInt(x_min), @floatFromInt(y_min), 0 };
         topleft += @splat(0.5);
 
         const bias: Vec3 = .{
-            if (is_top_left(v1, v2)) 0 else -0.0000001,
-            if (is_top_left(v2, v0)) 0 else -0.0000001,
-            if (is_top_left(v0, v1)) 0 else -0.0000001,
+            if (is_top_left(sp1, sp2)) 0 else -0.0000001,
+            if (is_top_left(sp2, sp0)) 0 else -0.0000001,
+            if (is_top_left(sp0, sp1)) 0 else -0.0000001,
         };
 
-        const inv_c_area = 1 / utils.edge_cross(c0, c1, c2);
+        const inv_c_area = 1 / utils.edge_cross(o0, o1, o2);
         const inv_c_area_vec = @as(Vec3, @splat(inv_c_area));
-        const inv_area = 1 / utils.edge_cross(v0, v1, v2);
+        const inv_area = 1 / utils.edge_cross(sp0, sp1, sp2);
         const inv_area_vec = @as(Vec3, @splat(inv_area));
 
         var wleft = (Vec3{
-            utils.edge_cross(v1, v2, topleft),
-            utils.edge_cross(v2, v0, topleft),
-            utils.edge_cross(v0, v1, topleft),
+            utils.edge_cross(sp1, sp2, topleft),
+            utils.edge_cross(sp2, sp0, topleft),
+            utils.edge_cross(sp0, sp1, topleft),
         } + bias);
         var wparent_left = Vec3{
-            utils.edge_cross(c1, c2, topleft),
-            utils.edge_cross(c2, c0, topleft),
-            utils.edge_cross(c0, c1, topleft),
+            utils.edge_cross(o1, o2, topleft),
+            utils.edge_cross(o2, o0, topleft),
+            utils.edge_cross(o0, o1, topleft),
         } * inv_c_area_vec;
 
-        const dw_dx = Vec3{ v1[1] - v2[1], v2[1] - v0[1], v0[1] - v1[1] };
-        const dw_dy = Vec3{ v2[0] - v1[0], v0[0] - v2[0], v1[0] - v0[0] };
+        const dw_dx = Vec3{ sp1[1] - sp2[1], sp2[1] - sp0[1], sp0[1] - sp1[1] };
+        const dw_dy = Vec3{ sp2[0] - sp1[0], sp0[0] - sp2[0], sp1[0] - sp0[0] };
         const dwparent_dx = Vec3{
-            c1[1] - c2[1], c2[1] - c0[1], c0[1] - c1[1],
+            o1[1] - o2[1], o2[1] - o0[1], o0[1] - o1[1],
         } * inv_c_area_vec;
         const dwparent_dy = Vec3{
-            c2[0] - c1[0], c0[0] - c2[0], c1[0] - c0[0],
+            o2[0] - o1[0], o0[0] - o2[0], o1[0] - o0[0],
         } * inv_c_area_vec;
 
-        const zs = Vec3{ v0[2], v1[2], v2[2] };
+        const zs = Vec3{ sp0[2], sp1[2], sp2[2] };
 
         const dz_dx = @reduce(.Add, dw_dx * zs * inv_area_vec);
         const dz_dy = @reduce(.Add, dw_dy * zs * inv_area_vec);
         var z_left = @reduce(.Add, wleft * zs * inv_area_vec);
 
-        const uv0 = self.uv[self.face_uvs[start_face_i + 0]];
-        const uv1 = self.uv[self.face_uvs[start_face_i + 1]];
-        const uv2 = self.uv[self.face_uvs[start_face_i + 2]];
+        const uv0 = self.uv[self.face_uvs[ctx.face_start_i + 0]];
+        const uv1 = self.uv[self.face_uvs[ctx.face_start_i + 1]];
+        const uv2 = self.uv[self.face_uvs[ctx.face_start_i + 2]];
 
         // UV range [0 1]
         // (0,0) bottom left (1, 1) top right
@@ -276,7 +287,7 @@ pub const MeshTexture = struct {
         const vs = Vec3{ uv0[1], uv1[1], uv2[1] };
 
         // clip space Ws
-        const L = Vec3{ 1.0 / c0[3], 1.0 / c1[3], 1.0 / c2[3] };
+        const L = Vec3{ 1.0 / o0[3], 1.0 / o1[3], 1.0 / o2[3] };
 
         var y = y_min;
         while (y < y_max) : (y += 1) {
@@ -296,16 +307,16 @@ pub const MeshTexture = struct {
                     continue;
                 }
                 const col: usize = @intCast(term.half_cols + x);
-                if (z >= zbuf[row_start + col]) {
+                if (z >= ctx.zbuf[row_start + col]) {
                     continue;
                 }
-                zbuf[row_start + col] = z;
+                ctx.zbuf[row_start + col] = z;
                 const wpersp = wparent * L;
                 const denom = 1 / @reduce(.Add, wpersp);
                 const u = @reduce(.Add, wpersp * us) * denom;
                 const v = @reduce(.Add, wpersp * vs) * denom;
                 const pixel = sample(Vec2{ u, v }, self.img);
-                term.put_cell_bg(buf, row_start + col, pixel * light);
+                term.put_cell_bg(ctx.framebuf, row_start + col, pixel * light);
             }
             wleft += dw_dy;
             wparent_left += dwparent_dy;
@@ -337,7 +348,21 @@ fn open_texture(
 var tmp: [8]usize = undefined;
 var tmp_texts: [8]usize = undefined;
 
-fn parse_no_texture(buf: []const u8, faces: []usize, vertices: []Vec4) !Mesh {
+const ParseTexture = struct {
+    face_uvs: []usize,
+    texture_name: []const u8,
+    arena: *std.heap.ArenaAllocator,
+    uv: []Vec2,
+    i_uv: usize = 0,
+    io: Io,
+};
+
+fn parse_no_texture(
+    opts: ?*ParseTexture,
+    buf: []const u8,
+    faces: []usize,
+    vertices: []Vec4,
+) !Mesh {
     var it_lines = mem.splitScalar(u8, buf, '\n');
     var i_vert: usize = 0;
     var i_face: usize = 0;
@@ -347,7 +372,15 @@ fn parse_no_texture(buf: []const u8, faces: []usize, vertices: []Vec4) !Mesh {
         switch (line[0]) {
             'v' => {
                 switch (line[1]) {
-                    't' => continue,
+                    't' => {
+                        if (opts) |o| {
+                            var it = mem.tokenizeScalar(u8, line[2..], ' ');
+                            o.uv[o.i_uv][0] = try std.fmt.parseFloat(f32, it.next().?);
+                            o.uv[o.i_uv][1] = try std.fmt.parseFloat(f32, it.next().?);
+                            o.i_uv += 1;
+                        }
+                        continue;
+                    },
                     'n' => continue,
                     ' ' => {},
                     else => continue,
@@ -401,6 +434,11 @@ fn parse_no_texture(buf: []const u8, faces: []usize, vertices: []Vec4) !Mesh {
                     faces[i_face + 0] = tmp[0] - 1;
                     faces[i_face + 1] = tmp[k] - 1;
                     faces[i_face + 2] = tmp[k + 1] - 1;
+                    if (opts) |o| {
+                        o.face_uvs[i_face + 0] = tmp_texts[0] - 1;
+                        o.face_uvs[i_face + 1] = tmp_texts[k] - 1;
+                        o.face_uvs[i_face + 2] = tmp_texts[k + 1] - 1;
+                    }
                     i_face += 3;
                 }
             },
@@ -409,119 +447,20 @@ fn parse_no_texture(buf: []const u8, faces: []usize, vertices: []Vec4) !Mesh {
         }
     }
 
-    return .{
-        .mesh = vertices[0..i_vert],
-        .faces = faces[0..i_face],
-        .extra_index = 0,
-        .kind = .no_texture,
-    };
-}
+    const extra_index = textures_len;
 
-fn parse_with_texture(
-    texture_name: []const u8,
-    buf: []const u8,
-    faces: []usize,
-    vertices: []Vec4,
-    uv: []Vec2,
-    face_uv: []usize,
-    arena: *std.heap.ArenaAllocator,
-    io: Io,
-) !Mesh {
-    var it_lines = mem.splitScalar(u8, buf, '\n');
-    var i_vert: usize = 0;
-    var i_face: usize = 0;
-    var i_uv: usize = 0;
-
-    while (it_lines.next()) |line| {
-        if (line.len < 1) continue;
-        switch (line[0]) {
-            'v' => {
-                switch (line[1]) {
-                    // vt 0.169766 0.016610 (uv coords)
-                    't' => {
-                        var it = mem.tokenizeScalar(u8, line[2..], ' ');
-                        uv[i_uv][0] = try std.fmt.parseFloat(f32, it.next().?);
-                        uv[i_uv][1] = try std.fmt.parseFloat(f32, it.next().?);
-                        i_uv += 1;
-                        continue;
-                    },
-                    // vn => normal with 3 floats
-                    'n' => continue,
-                    ' ' => {},
-                    else => continue,
-                }
-                var it = mem.tokenizeScalar(u8, line[2..], ' ');
-                vertices[i_vert][0] = try std.fmt.parseFloat(f32, it.next().?);
-                vertices[i_vert][1] = try std.fmt.parseFloat(f32, it.next().?);
-                vertices[i_vert][2] = try std.fmt.parseFloat(f32, it.next().?);
-                vertices[i_vert][3] = 1;
-                i_vert += 1;
-            },
-
-            'f' => {
-                var it = mem.tokenizeScalar(u8, line[2..], ' ');
-                var i: usize = 0;
-
-                // iterate over spaces [1/1,2/3,3/4]
-                outer: while (it.next()) |idx| : (i += 1) {
-                    var it_vn = mem.tokenizeSequence(u8, idx, "//");
-                    _ = it_vn.next().?;
-
-                    // f v1//vn1 v2//vn2 v3//vn3 => vertex and normals but no texture
-                    if (it_vn.next()) |pair| {
-                        tmp[i] = try std.fmt.parseUnsigned(usize, pair, 10);
-                        tmp_texts[i] = 1;
-                        continue :outer;
-                    }
-
-                    var it_vtn = mem.tokenizeScalar(u8, idx, '/');
-
-                    // f v1/vt1 v2/vt2 v3/vt3 => vertex and texture
-                    // f v1/vt1/vn1 v2/vt2/vn2 v3/vt3/vn3 =>
-                    //     vertex, texture coords, normals
-                    if (it_vtn.next()) |vistring| {
-                        const vi = try std.fmt.parseUnsigned(usize, vistring, 10);
-                        tmp[i] = vi;
-                        if (it_vtn.next()) |text_line| {
-                            tmp_texts[i] = try std.fmt.parseUnsigned(usize, text_line, 10);
-                        }
-                        continue :outer;
-                    }
-
-                    // f v1 v2 v3
-                    tmp[i] = try std.fmt.parseUnsigned(usize, idx, 10);
-                    tmp_texts[i] = 1;
-                }
-
-                // break down quads (or more) into triangles
-                var k: usize = 1;
-                while (k + 1 < i) : (k += 1) {
-                    // obj files are 1 index based, i disrespect this
-                    faces[i_face + 0] = tmp[0] - 1;
-                    faces[i_face + 1] = tmp[k] - 1;
-                    faces[i_face + 2] = tmp[k + 1] - 1;
-                    face_uv[i_face + 0] = tmp_texts[0] - 1;
-                    face_uv[i_face + 1] = tmp_texts[k] - 1;
-                    face_uv[i_face + 2] = tmp_texts[k + 1] - 1;
-                    i_face += 3;
-                }
-            },
-            // g text => groups
-            else => {},
-        }
+    if (opts) |o| {
+        mesh_textures[textures_len] = .{
+            .face_uvs = o.face_uvs[0..i_face],
+            .uv = o.uv[0..o.i_uv],
+            .img = try open_texture(o.texture_name, o.arena, o.io),
+        };
+        textures_len += 1;
     }
 
-    mesh_textures[textures_len] = .{
-        .face_uvs = face_uv[0..i_face],
-        .uv = uv[0..i_uv],
-        .img = try open_texture(texture_name, arena, io),
-    };
-
-    defer textures_len += 1;
-
     return .{
-        .kind = .texture,
-        .extra_index = textures_len,
+        .kind = if (opts != null) .texture else .no_texture,
+        .extra_index = extra_index,
         .mesh = vertices[0..i_vert],
         .faces = faces[0..i_face],
     };

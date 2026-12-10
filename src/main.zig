@@ -19,10 +19,17 @@ const fps = 60;
 const ms_to_sleep: i64 = @trunc((1000 / @as(f32, fps)));
 const buf_extra = 3;
 
-pub var should_quit = std.atomic.Value(bool).init(false);
-pub var should_resize = std.atomic.Value(bool).init(false);
-var stdinbuf: [64]u8 = undefined;
+pub var should_quit: bool = false;
+pub var should_resize: bool = false;
 const is_benchmarking = false;
+var stdinbuf: [64]u8 = undefined;
+
+pub const RasterCtx = struct {
+    face_start_i: usize,
+    zbuf: []f32,
+    vertbuf: []Vec4,
+    framebuf: []u8,
+};
 
 pub fn main(init: std.process.Init) !void {
     const arena_alloc = init.arena.allocator();
@@ -38,13 +45,12 @@ pub fn main(init: std.process.Init) !void {
     if (!is_benchmarking) try term.raw_mode();
     defer if (!is_benchmarking) term.leave_raw_mode() catch {};
 
-    var framebuf =
+    var framebuf_raw =
         try arena_alloc.alloc(u8, @as(usize, term.rows) * term.cols * term.cell_size + buf_extra);
-    var cleared = try arena_alloc.alloc(u8, framebuf.len - buf_extra);
+    var cleared = try arena_alloc.alloc(u8, framebuf_raw.len - buf_extra);
 
-    framebuf[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
-    var buf =
-        framebuf[buf_extra..(@as(usize, term.cols) * term.rows * term.cell_size + buf_extra)];
+    framebuf_raw[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
+    var framebuf = framebuf_raw[buf_extra..];
 
     const clock = std.Io.Clock.boot;
     var last = clock.now(init.io);
@@ -124,20 +130,21 @@ pub fn main(init: std.process.Init) !void {
     // );
     var qmat = Quat.from_unit_and_angle(.{ 0, 1, 0 }, rotation[1]).mat4();
 
-    while (!should_quit.load(.acquire)) {
-        if (should_resize.swap(false, .seq_cst)) {
+    while (!should_quit) {
+        if (should_resize) {
+            should_resize = true;
             term.resize(stdout);
 
             const new_len =
                 (@as(usize, term.cols) * term.rows * term.cell_size) + buf_extra;
 
-            framebuf = try arena_alloc.realloc(framebuf, new_len);
-            framebuf[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
-            buf = framebuf[buf_extra..new_len];
+            framebuf_raw = try arena_alloc.realloc(framebuf_raw, new_len);
+            framebuf_raw[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
+            framebuf = framebuf_raw[buf_extra..new_len];
 
             zbuf = try arena_alloc.realloc(zbuf, @as(usize, term.cols) * term.rows);
 
-            cleared = try arena_alloc.realloc(cleared, framebuf.len - buf_extra);
+            cleared = try arena_alloc.realloc(cleared, framebuf_raw.len - buf_extra);
             for (0..zbuf.len) |i| {
                 term.put_clear_cell(cleared, i);
             }
@@ -164,7 +171,7 @@ pub fn main(init: std.process.Init) !void {
                 while (r.seek < r.end) {
                     if (key.parse(&r)) |k| {
                         const key_is_down = k.event != .release;
-                        if (k.key == 'c' and k.mod.ctrl) should_quit.store(true, .release);
+                        if (k.key == 'c' and k.mod.ctrl) should_quit = true;
                         inline for (@typeInfo(@TypeOf(curr_keys_down)).@"struct".field_names) |n| {
                             if (k.key == n[0]) @field(curr_keys_down, n) = key_is_down;
                         }
@@ -238,7 +245,7 @@ pub fn main(init: std.process.Init) !void {
         // "move camera" by transforming the meshes.
         // simulate movement and camera rotation.
         if (dirty) {
-            @memcpy(buf, cleared);
+            @memcpy(framebuf, cleared);
             @memset(zbuf, 1);
 
             var vi: usize = 0;
@@ -267,16 +274,13 @@ pub fn main(init: std.process.Init) !void {
             var out_skip: usize = 0;
             for (meshes) |mesh_| {
                 for (0..mesh_.faces.len / 3) |face_i| {
-                    const face_start = 3 * face_i;
-                    const tri = [_]Vec4{
-                        vertex_buf[out_skip..][mesh_.faces[face_start + 0]],
-                        vertex_buf[out_skip..][mesh_.faces[face_start + 1]],
-                        vertex_buf[out_skip..][mesh_.faces[face_start + 2]],
+                    const ctx = &RasterCtx{
+                        .face_start_i = 3 * face_i,
+                        .zbuf = zbuf,
+                        .vertbuf = vertex_buf[out_skip..],
+                        .framebuf = framebuf,
                     };
-                    if (tri[0][2] > 0 and tri[1][2] > 0 and tri[2][2] > 0) {
-                        continue;
-                    }
-                    mesh_.rasterize(zbuf, face_start, tri, buf);
+                    mesh_.rasterize(ctx);
                 }
                 out_skip += mesh_.mesh.len;
             }
@@ -298,10 +302,10 @@ pub fn main(init: std.process.Init) !void {
         const v = last_fps % 10000;
         inline for (.{ 1000, 100, 10, 1 }, 0..) |div, i| {
             const num: u8 = @intCast((v / div) % 10);
-            term.put_cell_fg(buf, i, colors.RED, '0' + num);
+            term.put_cell_fg(framebuf, i, colors.RED, '0' + num);
         }
 
-        try stdout.writeStreamingAll(init.io, framebuf[0 .. buf.len + buf_extra]);
+        try stdout.writeStreamingAll(init.io, framebuf_raw[0 .. framebuf.len + buf_extra]);
         if (is_benchmarking) {
             break;
         }

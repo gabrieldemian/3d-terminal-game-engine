@@ -67,10 +67,10 @@ pub fn leave_raw_mode() !void {
 }
 
 fn handle_sigint(_: posix.SIG) callconv(.c) void {
-    root.should_quit.store(true, .release);
+    root.should_quit = true;
 }
 fn handle_sigwinch(_: posix.SIG) callconv(.c) void {
-    root.should_resize.store(true, .seq_cst);
+    root.should_resize = true;
 }
 
 pub fn handle_signals() void {

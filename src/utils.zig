@@ -30,18 +30,18 @@ pub inline fn backface_cull_ndc(v0: Vec3, v1: Vec3, v2: Vec3) bool {
 }
 
 /// Return the normal of a triangle (a ray that points outwards).
-pub inline fn normal(v0: Vec3, v1: Vec3, v2: Vec3) Vec3 {
+pub inline fn normal(v0: Vec4, v1: Vec4, v2: Vec4) Vec4 {
     return norm(cross2(v1 - v0, v2 - v0));
 }
 
 /// Cast a ray between point `p` and triangle `v` and return the dot product.
-pub inline fn normdot(p: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) f32 {
+pub inline fn normdot(p: Vec4, v0: Vec4, v1: Vec4, v2: Vec4) f32 {
     return dot(normal(v0, v1, v2), norm(p - v0));
 }
 
 /// Return luminescence of triangle between 0.2..1.0
-pub inline fn lumi(v0: anytype, v1: anytype, v2: anytype) @TypeOf(v0) {
-    return @splat(math.clamp(normdot(light, v0, v1, v2), 0.2, 1.0));
+pub inline fn lumi(v0: anytype, v1: anytype, v2: anytype) Vec3 {
+    return @splat(math.clamp(normdot(light2, v0, v1, v2), 0.2, 1.0));
 }
 
 const inv_centroid = Vec4{ 1, 1, 1, 1 } / Vec4{ 3, 3, 3, 3 };

@@ -40,3 +40,16 @@ Benchmark 3: fast_proj_1 (12 runs)
   Cache references    590.5 k   ±   438.2 k        0.0 k   …   985.1 k
   Cache misses        356.8 k   ±   270.2 k        0.0 k   …   629.5 k
   Branch misses         1.2 M   ±     0.9 M        0.0 M   …     2.0 M
+
+Benchmark 4
+                       mean     ±       σ          min     …     max
+  Wall Time            68.9 ms  ±     1.7 ms      67.4 ms  …    72.6 ms
+  CPU time             68.6 ms  ±     1.7 ms      67.0 ms  …    72.3 ms
+  User time            62.0 ms  ±     2.6 ms      58.3 ms  …    67.4 ms
+  System time           6.6 ms  ±     1.5 ms       4.6 ms  …     9.0 ms
+  Memory               72.3 MiB ±     1.9 MiB     70.7 MiB …    77.7 MiB
+  CPU cycles          193.7 M   ±    16.8 M      147.2 M   …   204.3 M
+  Instructions        574.2 M   ±    55.6 M      422.0 M   …   610.7 M
+  Cache references      1.4 M   ±     0.0 M        1.4 M   …     1.4 M
+  Cache misses        290.1 k   ±    54.6 k      181.4 k   …   380.3 k
+  Branch misses         1.3 M   ±     0.1 M        1.0 M   …     1.4 M
