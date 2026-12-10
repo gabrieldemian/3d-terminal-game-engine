@@ -52,7 +52,13 @@ pub const Mesh = struct {
         return try parse_no_texture(filebuf, verts, tris);
     }
 
-    pub fn rasterize(self: Mesh, face_start_i: usize, tri: [3]Vec4, buf: []u8) void {
+    pub fn rasterize(
+        self: Mesh,
+        zbuf: []f32,
+        face_start_i: usize,
+        tri: [3]Vec4,
+        buf: []u8,
+    ) void {
         if (utils.backface_cull(tri[0], tri[1], tri[2])) {
             return;
         }
@@ -72,6 +78,7 @@ pub const Mesh = struct {
             const i = _i * 3;
             switch (self.kind) {
                 .no_texture => Mesh.rasterize_notexture(
+                    zbuf,
                     utils.screen_space(ndcs[i + 0]),
                     utils.screen_space(ndcs[i + 1]),
                     utils.screen_space(ndcs[i + 2]),
@@ -79,6 +86,7 @@ pub const Mesh = struct {
                     light,
                 ),
                 .texture => mesh_textures[self.extra_index].rasterize(
+                    zbuf,
                     utils.screen_space(utils.to_ndc(c0)),
                     utils.screen_space(utils.to_ndc(c1)),
                     utils.screen_space(utils.to_ndc(c2)),
@@ -94,6 +102,7 @@ pub const Mesh = struct {
     }
 
     fn rasterize_notexture(
+        zbuf: []f32,
         v0: Vec4,
         v1: Vec4,
         v2: Vec4,
@@ -148,10 +157,10 @@ pub const Mesh = struct {
                     continue;
                 }
                 const col: usize = @intCast(term.half_cols + x);
-                if (z >= root.zbuf_raw[row_start + col]) {
+                if (z >= zbuf[row_start + col]) {
                     continue;
                 }
-                root.zbuf_raw[row_start + col] = z;
+                zbuf[row_start + col] = z;
                 term.put_cell_bg(buf, row_start + col, color);
             }
             wleft += dw_dy;
@@ -201,6 +210,7 @@ pub const MeshTexture = struct {
 
     pub fn rasterize(
         self: MeshTexture,
+        zbuf: []f32,
         c0: Vec4,
         c1: Vec4,
         c2: Vec4,
@@ -286,10 +296,10 @@ pub const MeshTexture = struct {
                     continue;
                 }
                 const col: usize = @intCast(term.half_cols + x);
-                if (z >= root.zbuf_raw[row_start + col]) {
+                if (z >= zbuf[row_start + col]) {
                     continue;
                 }
-                root.zbuf_raw[row_start + col] = z;
+                zbuf[row_start + col] = z;
                 const wpersp = wparent * L;
                 const denom = 1 / @reduce(.Add, wpersp);
                 const u = @reduce(.Add, wpersp * us) * denom;

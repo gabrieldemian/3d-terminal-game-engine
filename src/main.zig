@@ -15,20 +15,18 @@ const Vec4 = utils.Vec4;
 const Mat4 = utils.Mat4;
 
 const move_per_sec = 7.0;
-const fps: u32 = 60;
+const fps = 60;
 const ms_to_sleep: i64 = @trunc((1000 / @as(f32, fps)));
 const buf_extra = 3;
 
 pub var should_quit = std.atomic.Value(bool).init(false);
 pub var should_resize = std.atomic.Value(bool).init(false);
-var framebuf: [300 * 150 * term.cell_size + buf_extra]u8 = undefined;
-var cleared_framebuf: [framebuf.len - buf_extra]u8 = undefined;
-pub var zbuf_raw: [300 * 150]f32 = undefined;
-var stdinbuf: [100]u8 = undefined;
-var raw_vertex_buf: [4096 * 10]Vec4 = undefined;
+var stdinbuf: [64]u8 = undefined;
 const is_benchmarking = false;
 
 pub fn main(init: std.process.Init) !void {
+    const arena_alloc = init.arena.allocator();
+
     term.handle_signals();
     const stdout = Io.File.stdout();
     const stdin = Io.File.stdin();
@@ -39,6 +37,10 @@ pub fn main(init: std.process.Init) !void {
 
     if (!is_benchmarking) try term.raw_mode();
     defer if (!is_benchmarking) term.leave_raw_mode() catch {};
+
+    var framebuf =
+        try arena_alloc.alloc(u8, @as(usize, term.rows) * term.cols * term.cell_size + buf_extra);
+    var cleared = try arena_alloc.alloc(u8, framebuf.len - buf_extra);
 
     framebuf[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
     var buf =
@@ -62,8 +64,7 @@ pub fn main(init: std.process.Init) !void {
         q: bool,
     } = @fromBackingInt(0);
 
-    var zbuf = zbuf_raw[0 .. @as(usize, term.cols) * term.rows];
-    var cleared = cleared_framebuf[0..buf.len];
+    var zbuf = try arena_alloc.alloc(f32, @as(usize, term.cols) * term.rows);
     for (0..zbuf.len) |i| {
         term.put_clear_cell(cleared, i);
     }
@@ -81,6 +82,7 @@ pub fn main(init: std.process.Init) !void {
         init.io,
     );
 
+    // tiger is too small in the obj file
     for (0..tiger.mesh.len) |i| {
         tiger.mesh[i] *= Vec4{ 5, 5, 5, 1 };
     }
@@ -105,13 +107,13 @@ pub fn main(init: std.process.Init) !void {
     meshes[1].translate[0] += 3;
     meshes[2].translate[0] += 3;
     meshes[0].translate[1] = -10.0;
-    meshes[1].translate[1] = 5.5; // squirrel
+    meshes[1].translate[1] = 5.5;
 
     var out_len: usize = 0;
     for (meshes) |mesh_| {
         out_len += mesh_.mesh.len;
     }
-    var vertex_buf = raw_vertex_buf[0..out_len];
+    var vertex_buf = try arena_alloc.alloc(Vec4, out_len);
     var dirty = true;
 
     var s = @sin(rotation);
@@ -125,9 +127,17 @@ pub fn main(init: std.process.Init) !void {
     while (!should_quit.load(.acquire)) {
         if (should_resize.swap(false, .seq_cst)) {
             term.resize(stdout);
-            buf = framebuf[buf_extra .. (@as(usize, term.cols) * term.rows * term.cell_size) + buf_extra];
-            zbuf = zbuf_raw[0 .. @as(usize, term.cols) * term.rows];
-            cleared = cleared_framebuf[0..buf.len];
+
+            const new_len =
+                (@as(usize, term.cols) * term.rows * term.cell_size) + buf_extra;
+
+            framebuf = try arena_alloc.realloc(framebuf, new_len);
+            framebuf[0..buf_extra].* = [buf_extra]u8{ 0x1b, '[', 'H' };
+            buf = framebuf[buf_extra..new_len];
+
+            zbuf = try arena_alloc.realloc(zbuf, @as(usize, term.cols) * term.rows);
+
+            cleared = try arena_alloc.realloc(cleared, framebuf.len - buf_extra);
             for (0..zbuf.len) |i| {
                 term.put_clear_cell(cleared, i);
             }
@@ -266,7 +276,7 @@ pub fn main(init: std.process.Init) !void {
                     if (tri[0][2] > 0 and tri[1][2] > 0 and tri[2][2] > 0) {
                         continue;
                     }
-                    mesh_.rasterize(face_start, tri, buf);
+                    mesh_.rasterize(zbuf, face_start, tri, buf);
                 }
                 out_skip += mesh_.mesh.len;
             }

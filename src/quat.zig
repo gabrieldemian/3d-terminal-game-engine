@@ -103,7 +103,6 @@ test "bench_quat" {
     }
     const took = now.untilNow(io, clock);
     std.debug.print("took: {d}ms\n", .{took.toMilliseconds()});
-    // 9ms
 }
 
 test "bench_merge" {
@@ -124,5 +123,4 @@ test "bench_merge" {
     }
     const took = now.untilNow(io, clock);
     std.debug.print("took: {d}ms\n", .{took.toMilliseconds()});
-    // 9ms
 }
