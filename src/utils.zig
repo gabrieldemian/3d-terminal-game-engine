@@ -212,10 +212,6 @@ pub fn to_ndc(v: Vec4) Vec4 {
     };
 }
 
-pub fn move_z(v: Vec3, d: f32) Vec3 {
-    return .{ v[0], v[1], v[2] + d };
-}
-
 /// Around Z
 pub inline fn yaw_mat4(s: f32, c: f32) Mat4 {
     // zig fmt: off
@@ -411,17 +407,21 @@ test "bench_vec" {
     // 9ms to 13 ms
 }
 
+fn move_z(v: Vec4, d: f32) Vec4 {
+    return .{ v[0], v[1], v[2] + d, 0 };
+}
+
 test "cull" {
     // front triangle
-    const a = move_z(Vec3{ 1, 1, 1 }, -3.5);
-    const b = move_z(Vec3{ -1, 1, 1 }, -3.5);
-    const c = move_z(Vec3{ -1, -1, 1 }, -3.5);
+    const a = move_z(Vec4{ 1, 1, 1, 0 }, -3.5);
+    const b = move_z(Vec4{ -1, 1, 1, 0 }, -3.5);
+    const c = move_z(Vec4{ -1, -1, 1, 0 }, -3.5);
     try expect(!backface_cull(a, b, c));
 }
 
 test "cross" {
-    const a = Vec3{ 2, 3, 4 };
-    const b = Vec3{ 5, 6, 7 };
+    const a = Vec4{ 2, 3, 4, 1 };
+    const b = Vec4{ 5, 6, 7, 1 };
     const c = cross(a, b);
     try expect(c[0] == -3);
     try expect(c[1] == 6);
@@ -490,8 +490,6 @@ test "dot_product_2" {
 // 5 = indexed palette index 0..255 color
 // 3 = CMY
 // 4 = CMYK
-//
-// ";38" means
 //
 // cool pattern \/
 // @round(

@@ -21,10 +21,13 @@ var textures_len: u8 = 0;
 
 pub const Mesh = struct {
     kind: MeshKind,
+
     /// index into specializations of `Mesh`.
     extra_index: u8,
+
     /// vertices
     mesh: []Vec4,
+
     /// faces. indexes `mesh`.
     faces: []usize,
 
@@ -478,19 +481,18 @@ inline fn sample(uv_: Vec2, img: zigimg.Image) colors.RGB {
     return Vec3{ pixel.r, pixel.g, pixel.b };
 }
 
-test "parse" {
+// top left convention to solve overdraw
+inline fn is_top_left(start: anytype, end: anytype) bool {
+    const e = end - start;
+    return e[1] > 0 or (e[1] == 0 and e[0] < 0);
+}
+
+test "parse_cube" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
+
     const io = @constCast(&Io.Threaded.init(std.testing.allocator, .{})).io();
-    const file = try Io.Dir.cwd().openFile(io, "cube_t.obj", .{});
-
-    var buf: [30 * 20]u8 = undefined;
-    const read = try file.readPositionalAll(io, &buf, 0);
-    const slice = buf[0..read];
-
-    var vertices: [8 * 3]Vec3 = undefined;
-    var faces: [12 * 3]usize = undefined;
-    const res = try parse_no_texture(slice, &faces, &vertices);
+    const res = try Mesh.open("cube.obj", &arena, io);
 
     const expected = [_]Vec3{
         // zig fmt: off
@@ -526,10 +528,4 @@ test "parse" {
         2, 7, 6, // i 33 + 3 = 36
         2, 6, 3, // i 36
     }));
-}
-
-// top left convention to solve overdraw
-inline fn is_top_left(start: anytype, end: anytype) bool {
-    const e = end - start;
-    return e[1] > 0 or (e[1] == 0 and e[0] < 0);
 }

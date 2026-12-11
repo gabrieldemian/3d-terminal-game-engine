@@ -117,7 +117,7 @@ pub fn main(init: std.process.Init) !void {
     for (meshes) |mesh_| {
         out_len += mesh_.mesh.len;
     }
-    var vertex_buf = try arena_alloc.alloc(Vec4, out_len);
+    var vertbuf = try arena_alloc.alloc(Vec4, out_len);
     var dirty = true;
 
     var s = @sin(rotation);
@@ -246,7 +246,7 @@ pub fn main(init: std.process.Init) !void {
             var vi: usize = 0;
             for (meshes) |mesh_| {
                 for (0..mesh_.mesh.len) |i| {
-                    vertex_buf[vi] =
+                    vertbuf[vi] =
                         utils.mul_mat4(
                             mesh_.mesh[i] + translate + mesh_.translate,
                             &qmat,
@@ -267,7 +267,7 @@ pub fn main(init: std.process.Init) !void {
                     const ctx = &RasterCtx{
                         .face_start_i = 3 * face_i,
                         .zbuf = zbuf,
-                        .vertbuf = vertex_buf[out_skip..],
+                        .vertbuf = vertbuf[out_skip..],
                         .framebuf = framebuf,
                     };
                     mesh_.rasterize(ctx);
