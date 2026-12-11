@@ -113,11 +113,11 @@ pub fn main(init: std.process.Init) !void {
     meshes[0].translate[1] = -10.0;
     meshes[1].translate[1] = 5.5;
 
-    var out_len: usize = 0;
+    var vert_len: usize = 0;
     for (meshes) |mesh_| {
-        out_len += mesh_.mesh.len;
+        vert_len += mesh_.mesh.len;
     }
-    var vertbuf = try arena_alloc.alloc(Vec4, out_len);
+    var vertbuf = try arena_alloc.alloc(Vec4, vert_len);
     var dirty = true;
 
     var s = @sin(rotation);
@@ -289,12 +289,15 @@ pub fn main(init: std.process.Init) !void {
             frames = 0;
             fps_ns = 0;
         }
-        const v = last_fps % 10_000;
-        inline for (.{ 10_000, 1_000, 100, 10, 1 }, 0..) |div, i| {
-            const num: u8 = @intCast((v / div) % 10);
+        inline for (.{ 100_000, 10_000, 1_000, 100, 10, 1 }, 0..) |div, i| {
+            const num: u8 = @intCast((last_fps / div) % 10);
             term.put_cell_fg(framebuf, i, colors.GREEN, '0' + num);
         }
+        term.put_cell_fg(framebuf, 7, colors.GREEN, 'F');
+        term.put_cell_fg(framebuf, 8, colors.GREEN, 'P');
+        term.put_cell_fg(framebuf, 9, colors.GREEN, 'S');
         term.put_cell_bg(framebuf, 0, colors.BLACK);
+        term.put_cell_bg(framebuf, 6, colors.BLACK);
 
         try stdout.writeStreamingAll(init.io, framebuf_raw);
         if (is_benchmarking) {
@@ -311,16 +314,16 @@ fn draw_line(v0: anytype, v1: anytype, buf: []u8, rgb: colors.RGB) void {
     const step: f32 = @max(@abs(dx), @abs(dy));
     if (step == 0) return;
 
-    const stepX = dx / step;
-    const stepY = dy / step;
+    const step_x = dx / step;
+    const step_y = dy / step;
 
     for (0..(@as(usize, @round(step))) + 1) |i| {
         const ii = @as(f32, @floatFromInt(i));
         const row = term.half_rows - @as(isize, @round(
-            v0[1] + ii * stepY,
+            v0[1] + ii * step_y,
         ));
         const col = term.half_cols + @as(isize, @round(
-            v0[0] + ii * stepX,
+            v0[0] + ii * step_x,
         ));
         if (row >= 0 and row < term.rows and col >= 0 and col < term.cols) {
             term.put_cell_fg(buf, @intCast(row * term.cols + col), rgb, '#');
