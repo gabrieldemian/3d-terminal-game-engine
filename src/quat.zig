@@ -45,11 +45,14 @@ pub const Quat = struct {
         const xw = x * w;
         const yw = y * w;
         const zw = z * w;
+        const xx2 = x * x * 2;
+        const zz2 = z * z * 2;
+        const yy2 = y * y * 2;
         return .{
             // zig fmt: off
-            .{ s + 2 * x * x   , 2 * (xy - zw), 2 * (xz + yw) },
-            .{ 2 * (xy + zw), s + 2 * y * y   , 2 * (yz - xw) },
-            .{ 2 * (xz - yw), 2 * (yz + xw), s + 2 * z * z    },
+            .{ s + xx2      , 2 * (xy - zw), 2 * (xz + yw) },
+            .{ 2 * (xy + zw), s + yy2      , 2 * (yz - xw) },
+            .{ 2 * (xz - yw), 2 * (yz + xw), s + zz2       },
         };
     }
 
@@ -74,11 +77,6 @@ pub const Quat = struct {
             w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
             w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
         });
-    }
-
-    pub fn merge2(q1: Quat, q2: Quat) Quat {
-        @setFloatMode(.optimized);
-        return Quat.init(q1.v * q2.v);
     }
 };
 
@@ -115,7 +113,7 @@ test "bench_merge" {
         const r = Quat.from_unit_and_angle(
             .{ 1, 0, 0 },
             a,
-        ).merge2(Quat.from_unit_and_angle(
+        ).merge(Quat.from_unit_and_angle(
             .{ 0, 1, 0 },
             a,
         ));

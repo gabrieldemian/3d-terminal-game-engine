@@ -131,8 +131,7 @@ pub const Mesh = struct {
             if (is_top_left(sp0, sp1)) 0 else -0.0000001,
         };
 
-        const inv_area = 1.0 / utils.edge_cross(sp0, sp1, sp2);
-        const inv_area_vec = @as(Vec3, @splat(inv_area));
+        const inv_area_vec: Vec3 = @splat(1 / utils.edge_cross(sp0, sp1, sp2));
 
         var wleft = (Vec3{
             utils.edge_cross(sp1, sp2, topleft),
@@ -251,29 +250,30 @@ pub const MeshTexture = struct {
             if (is_top_left(sp0, sp1)) 0 else -0.0000001,
         };
 
-        const inv_c_area = 1 / utils.edge_cross(o0, o1, o2);
-        const inv_c_area_vec = @as(Vec3, @splat(inv_c_area));
-        const inv_area = 1 / utils.edge_cross(sp0, sp1, sp2);
-        const inv_area_vec = @as(Vec3, @splat(inv_area));
+        const inv_c_area_vec: Vec3 = @splat(1 / utils.edge_cross(o0, o1, o2));
+        const inv_area_vec: Vec3 = @splat(1 / utils.edge_cross(sp0, sp1, sp2));
 
         var wleft = (Vec3{
             utils.edge_cross(sp1, sp2, topleft),
             utils.edge_cross(sp2, sp0, topleft),
             utils.edge_cross(sp0, sp1, topleft),
         } + bias);
-        var wparent_left = Vec3{
-            utils.edge_cross(o1, o2, topleft),
-            utils.edge_cross(o2, o0, topleft),
-            utils.edge_cross(o0, o1, topleft),
-        } * inv_c_area_vec;
 
         const dw_dx = Vec3{ sp1[1] - sp2[1], sp2[1] - sp0[1], sp0[1] - sp1[1] };
         const dw_dy = Vec3{ sp2[0] - sp1[0], sp0[0] - sp2[0], sp1[0] - sp0[0] };
+
+        // stuff from the "parent" or "original" triangle
+        // before clipping
         const dwparent_dx = Vec3{
             o1[1] - o2[1], o2[1] - o0[1], o0[1] - o1[1],
         } * inv_c_area_vec;
         const dwparent_dy = Vec3{
             o2[0] - o1[0], o0[0] - o2[0], o1[0] - o0[0],
+        } * inv_c_area_vec;
+        var wparent_left = Vec3{
+            utils.edge_cross(o1, o2, topleft),
+            utils.edge_cross(o2, o0, topleft),
+            utils.edge_cross(o0, o1, topleft),
         } * inv_c_area_vec;
 
         const zs = Vec3{ sp0[2], sp1[2], sp2[2] };
@@ -292,7 +292,7 @@ pub const MeshTexture = struct {
         const vs = Vec3{ uv0[1], uv1[1], uv2[1] };
 
         // clip space Ws
-        const L = Vec3{ 1, 1, 1 } / Vec3{ o0[3], o1[3], o2[3] };
+        const ws = Vec3{ 1, 1, 1 } / Vec3{ o0[3], o1[3], o2[3] };
 
         var y = y_min;
         while (y < y_max) : (y += 1) {
@@ -316,10 +316,14 @@ pub const MeshTexture = struct {
                     continue;
                 }
                 ctx.zbuf[row_start + col] = z;
-                const wpersp = wparent * L;
+                const wpersp = wparent * ws;
                 const denom = 1 / @reduce(.Add, wpersp);
-                const u = @reduce(.Add, wpersp * us) * denom;
-                const v = @reduce(.Add, wpersp * vs) * denom;
+                _ = denom; // autofix
+                // const u = @reduce(.Add, wpersp * us) * denom;
+                // const v = @reduce(.Add, wpersp * vs) * denom;
+                // no perspective correction \/
+                const u = @reduce(.Add, wparent * us);
+                const v = @reduce(.Add, wparent * vs);
                 const pixel = sample(Vec2{ u, v }, self.img);
                 term.put_cell_bg(ctx.framebuf, row_start + col, pixel * light);
             }

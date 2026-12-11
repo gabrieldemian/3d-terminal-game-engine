@@ -7,26 +7,16 @@ const term = @import("term.zig");
 pub const Vec2 = @Vector(2, f32);
 pub const Vec3 = @Vector(3, f32);
 pub const Vec4 = @Vector(4, f32);
-pub const Vec9 = @Vector(9, f32);
-pub const Vec12 = @Vector(12, f32);
 pub const Mat4 = [4]Vec4;
 pub const Mat3 = [3]Vec3;
 
-const light = norm(Vec3{ 0, 0, -0.0001 });
-const light2 = norm(Vec4{ 0, 0, -0.0001, 0 });
+const light = norm(Vec4{ 0, 0, -1, 0 });
 const camera = Vec4{ 0, 0, 0, 0 };
 
 /// Backface culling.
 /// Returns true if the triangle should be culled.
 pub inline fn backface_cull(v0: Vec4, v1: Vec4, v2: Vec4) bool {
     return dot(cross2(v1 - v0, v2 - v0), camera - v0) < 0;
-}
-
-/// Backface culling in NDC space.
-/// Return true if should be culled.
-/// usually slower then culling in world space.
-pub inline fn backface_cull_ndc(v0: Vec3, v1: Vec3, v2: Vec3) bool {
-    return (v1[0] - v0[0]) * (v2[1] - v0[1]) - (v1[1] - v0[1]) * (v2[0] - v0[0]) <= 0;
 }
 
 /// Return the normal of a triangle (a ray that points outwards).
@@ -41,7 +31,7 @@ pub inline fn normdot(p: Vec4, v0: Vec4, v1: Vec4, v2: Vec4) f32 {
 
 /// Return luminescence of triangle between 0.2..1.0
 pub inline fn lumi(v0: anytype, v1: anytype, v2: anytype) Vec3 {
-    return @splat(math.clamp(normdot(light2, v0, v1, v2), 0.2, 1.0));
+    return @splat(math.clamp(normdot(light, v0, v1, v2), 0.2, 1.0));
 }
 
 const inv_centroid = Vec4{ 1, 1, 1, 1 } / Vec4{ 3, 3, 3, 3 };
@@ -50,7 +40,16 @@ const inv_centroid = Vec4{ 1, 1, 1, 1 } / Vec4{ 3, 3, 3, 3 };
 /// As if a light were pointing from the camera towards -Z.
 pub inline fn lumi2(v0: Vec4, v1: Vec4, v2: Vec4) Vec3 {
     const r: Vec4 = @splat(math.clamp(
-        dot(norm((v0 + v1 + v2) * inv_centroid), light2),
+        dot(norm((v0 + v1 + v2) * inv_centroid), light),
+        0.2,
+        0.9,
+    ));
+    return .{ r[0], r[1], r[2] };
+}
+
+pub inline fn lumi3(v0: Vec4, v1: Vec4, v2: Vec4) Vec3 {
+    const r: Vec4 = @splat(math.clamp(
+        dot(norm((v0 + v1 + v2) * inv_centroid), light),
         0.2,
         0.9,
     ));
@@ -67,6 +66,7 @@ const fovy_tan = @tan(fovy);
 const near = 0.1;
 const far = 300;
 pub const top = near * fovy_tan;
+// set in term.zig: 113
 pub var projection_matrix: Mat4 = undefined;
 
 pub inline fn proj_mat(r: f32) Mat4 {
@@ -144,7 +144,6 @@ fn clip_plane(src: []const Vec4, dst: []Vec4, pl: Plane) usize {
 var clip_a: [12]Vec4 = undefined;
 
 // Clip a triangle in clip space to NDC [-1 1] and Z [0 1].
-// Where the last value is `1/w`.
 pub fn clip(c0: Vec4, c1: Vec4, c2: Vec4) []Vec4 {
     if (inside_frustum(c0, c1, c2)) {
         clipbuf[0..3].* = .{ to_ndc(c0), to_ndc(c1), to_ndc(c2) };
@@ -187,7 +186,7 @@ inline fn inside(pl: Plane, v: Vec4) bool {
 }
 
 /// Cheaper to check if the entire triangle is inside the frustum
-/// before clipping, which is the case most of the times.
+/// before clipping.
 inline fn inside_frustum(c0: Vec4, c1: Vec4, c2: Vec4) bool {
     inline for (planes) |pl| {
         if (!inside(pl, c0) or !inside(pl, c1) or !inside(pl, c2)) return false;
@@ -307,6 +306,7 @@ pub inline fn cross(a: Vec4, b: Vec4) Vec4 {
     };
 }
 
+/// a × b
 pub inline fn cross2(a: Vec4, b: Vec4) Vec4 {
     const mask = @Vector(4, i32){ 1, 2, 0, 3 };
     const a_yzx = @shuffle(f32, a, undefined, mask);
@@ -320,7 +320,6 @@ pub inline fn dot(a: anytype, b: anytype) f32 {
     return @reduce(.Add, a * b);
 }
 
-/// Return a positive number if `p` is on the left side of `a` and `b`
 pub inline fn edge_cross(a: anytype, b: anytype, p: anytype) f32 {
     const ab = Vec2{ b[0], b[1] } - Vec2{ a[0], a[1] };
     const ap = Vec2{ p[0], p[1] } - Vec2{ a[0], a[1] };
